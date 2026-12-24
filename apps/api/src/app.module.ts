@@ -1,3 +1,4 @@
+import { AnalyticsModule } from './analytics/analytics.module';
 import { ResumeModule } from './resume/resume.module';
 import { ImportsModule } from './imports/imports.module';
 import { IntegrationsModule } from './integrations/integrations.module';
@@ -13,6 +14,7 @@ import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
+    AnalyticsModule,
     ResumeModule,
     ImportsModule,
     IntegrationsModule,

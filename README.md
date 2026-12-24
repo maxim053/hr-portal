@@ -978,3 +978,151 @@ applications, expenses, hiring_plan и view_stats остаются. Откат �
 `docker compose down -v && docker compose up --build -d`, затем отдельный seed дважды.
 Для проверки отката остановите api, выполните `npm run migration:revert`, затем
 `npm run migration:run`, запустите api. Тесты используют изолированную PostgreSQL.
+
+## HR-аналитика — шаг 10
+
+Новые миграции не нужны. Расчёт читает существующие таблицы в одной транзакции
+REPEATABLE READ: все части ответа относятся к одному снимку БД. Frontend не изменён.
+
+Endpoints (GET):
+
+- `/api/analytics/overview` — period, filters, views_total, funnel, kpi,
+  time_on_stage, current_by_stage, rejections, sources, plan, cost, metric_context, warnings.
+- `/api/analytics/funnel` — reached и конверсии этапов, контекст доступности.
+- `/api/analytics/rejections` — причины/стороны и счётчики событий за период.
+- `/api/analytics/sources` — responses/offers_reached/hired и конверсия по источникам.
+- `/api/analytics/export` — один UTF-8 CSV с BOM, Content-Type text/csv,
+  таблицы funnel/rejections/sources/plan различаются колонкой table. Единый заголовок,
+  неиспользуемые ячейки пустые; null не заменяется нулём. Контекст недоступных значений
+  экспортируется в reason/unfiltered_total/excluded_dimensions. Потенциальные формулы
+  в текстовых названиях экранируются апострофом для Excel/Sheets.
+
+Обязательный query: `period_id` (существующий reporting_period, иначе 404).
+Необязательные: vacancy_id, department_id, source_id (UUID), search_type=inbound|cold.
+Ошибки формата — 400. Admin/hr видят весь разрешённый фильтрами объём. Manager всегда
+получает свой актуальный department_id из БД: переданный query department_id полностью
+игнорируется, в том числе некорректный. Если отдела нет — пустой охват, включая контекстные
+суммы. Чужой vacancy_id даёт пустые показатели. Interviewer — 403 на все endpoints,
+включая CSV; без токена — 401. Ответ filters показывает фактически применённый охват.
+
+### Периоды и формулы
+
+Период — `[start_date, end_date)`, полуночь **UTC**. Конец не включён.
+Проценты, средние, медианы и стоимость округляются до двух знаков; счётчики целые.
+Конверсии не ограничиваются 100%: события и наймы могут относиться к откликам прошлых
+периодов, а не только к новым applications выбранного периода.
+
+| Показатель                                            | Расчёт и дата отбора                                                                                                                                                                                                                                         |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| views_total                                           | SUM(view_stats.views) для указанного period_id; без размножения через JOIN событий                                                                                                                                                                           |
+| funnel                                                | VIEWS из views_total; остальные ступени — COUNT DISTINCT application_id по событиям в периоде, to_stage_id маппится в RESPONSES/INTERVIEWS/INTERNSHIPS/OFFERS/HIRED                                                                                          |
+| Достижение этапа                                      | Только enter/transition/skip/reject/offer/hire. Revert, no_show и прочие события не увеличивают reached. Учитывается именно to_stage_id, без fallback на from_stage_id и без вывода этапа из типа события                                                    |
+| conversion_from_prev_percent                          | reached / предыдущий reached ×100; для RESPONSES предыдущий — views_total. Нулевой знаменатель — null; у VIEWS предыдущей ступени нет                                                                                                                        |
+| time_on_stage                                         | События transition/skip/revert/reject/hire по occurred_at в периоде, duration не null; группировка по аналитическому маппингу from_stage_id. AVG и percentile_cont(0.5) по всем длительностям группы, не среднее средних отдельных этапов                    |
+| time_to_hire_days                                     | AVG((exit_date 00:00 UTC − applied_at)/86400 секунд), status=hired и exit_date в периоде; возможны дробные дни                                                                                                                                               |
+| current_by_stage                                      | Текущие active applications по аналитическому маппингу current_stage_id; остальные фильтры действуют, период не ограничивает                                                                                                                                 |
+| rejections                                            | status=rejected и closed_at в периоде; группировка по причине и стороне                                                                                                                                                                                      |
+| no_show/reschedule/no_answer                          | Количество соответствующих stage_events с occurred_at в периоде; накопленные поля application не суммируются, потому что включают другие периоды                                                                                                             |
+| sources.responses                                     | Количество applications с applied_at в периоде, по source_id                                                                                                                                                                                                 |
+| sources.offers_reached                                | Уникальные applications, достигшие OFFERS по подходящему событию в периоде                                                                                                                                                                                   |
+| sources.hired                                         | status=hired, exit_date в периоде                                                                                                                                                                                                                            |
+| sources.conversion_hired_percent                      | hired / responses ×100                                                                                                                                                                                                                                       |
+| plan                                                  | planned из hiring_plan указанного period_id, hired по exit_date. Строки по вакансии; факты без строки плана тоже показаны с planned=0                                                                                                                        |
+| plan.completion_percent и kpi.plan_completion_percent | hired / SUM(planned_positions) ×100; hired не ограничивается вакансиями, где план ненулевой                                                                                                                                                                  |
+| vacancy_close_time_days                               | Только вакансии status=closed с actual_close_at в периоде; одна длительность на вакансию: от opened_at до последнего exit_date её hired applications, а если наймов нет — до actual_close_at. В схеме вакансии поле называется actual_close_at, не closed_at |
+| reopen_share_percent                                  | is_reopen=true среди всех вакансий с opened_at в периоде / все открытые в периоде ×100                                                                                                                                                                       |
+| is_result_passed_percent                              | passed / (passed + failed + early_termination) ×100 по is_completed_at в периоде; pending и NULL не входят в знаменатель                                                                                                                                     |
+
+Продолжительность этапа целиком относится к периоду **события выхода**, не обрезается
+по началу периода. Промежуточный пропущенный optional-этап не считается достигнутым:
+skip фиксирует достижение его целевого этапа. Несколько операционных этапов с одним
+маппингом не увеличивают число уникальных applications. Используется текущий маппинг
+vacancy_stages; историческая копия маппинга в schema отсутствует.
+
+Funnel HIRED и kpi.hired могут различаться: первый определяется временем/маппингом
+события hire, второй — status и exit_date. Поля источника/search_type берутся из
+application. NULL source_id показывается отдельной строкой «Не указан».
+
+### Стоимость
+
+`cost.expenses_total = SUM(expenses.amount)` для period_id с применимыми фильтрами.
+`direct_cost = expenses_total / hired`, где hired — выходы в периоде.
+`successful_hire_cost = expenses_total / passed_hires`, где passed_hires — та же когорта
+выходов в периоде со status=hired и текущим is_result=passed. Дата завершения ИС для
+этой стоимости отдельно не ограничивается; для KPI прохождения ИС используется
+is_completed_at, как указано выше. Нулевой знаменатель — null.
+
+Обе стоимости используют **один и тот же числитель**, а не разные категории расходов.
+В исходном примере стратсессии расходы 168694 и 319544 при одинаковом знаменателе 18
+не могут одновременно дать разные стоимости по этим формулам. Тесты проверяют
+раздельные наборы: 168694/18=9371.89 и 319544/18=17752.44, а также общую сумму
+(168694+319544)/18=27124.33 для обеих метрик при 18 passed из 18 hired.
+
+Расходы без vacancy_id учитываются только при отсутствии vacancy/department-фильтра;
+manager их не получает, потому что отнести такой расход к его отделу невозможно.
+Без валютной конвертации разные currency не суммируются: стоимость/сумма будут null
+с reason=mixed_currencies. Разбивка доступна в cost.unfiltered_expenses_by_currency
+с явным excluded_dimensions. `cost.not_connected.internal_labor_costs=true` всегда:
+внутренние трудозатраты не подключены.
+
+### Неприменимые фильтры и контекст
+
+Значение метрики остаётся **null**, reason/context лежит в `metric_context` по пути
+метрики, а `warnings` содержит `{metric,reason}` для каждой null-метрики. Никакого
+скрытого распределения общих сумм пропорционально откликам не делается.
+
+- views и expenses: period/vacancy/department/source применяются точно;
+  search_type отсутствует в таблицах → null, excluded_dimensions=[search_type].
+- plan: period/vacancy/department точны; source_id и search_type отсутствуют → null
+  при любом из этих фильтров, исключаются только заданные неподдерживаемые измерения.
+- direct_cost/successful_hire_cost недоступны, если недоступны расходы; hired и
+  passed_hires остаются точными. Конверсия VIEWS→RESPONSES недоступна при views=null.
+- plan_completion недоступна при недоступном плане; plan.hired_total/kpi.hired
+  продолжают точно учитывать source/search_type.
+- close_time/reopen_share — показатели вакансий без source/search_type; с этими
+  фильтрами также возвращается null с отдельно подписанным общим контекстом.
+- Все показатели только по applications/events — точные с обоими фильтрами.
+
+`unfiltered_total` считается без **только** перечисленных excluded_dimensions:
+остальные фильтры, включая ограничения роли manager, всегда сохраняются. Для
+производных метрик это полная формула без исключённых измерений, а не отношение
+отфильтрованного числителя к общему знаменателю. Когда даже такой знаменатель равен
+нулю, unfiltered_total=null. Прочие причины: zero_denominator, no_data,
+no_previous_stage (у VIEWS), mixed_currencies.
+
+Пример при search_type=inbound на фикстуре стратсессии:
+
+```json
+{
+  "views_total": null,
+  "metric_context": {
+    "views_total": {
+      "reason": "not_applicable_for_filter",
+      "unfiltered_total": 113673,
+      "excluded_dimensions": ["search_type"]
+    }
+  },
+  "warnings": [{ "metric": "views_total", "reason": "not_applicable_for_filter" }]
+}
+```
+
+### Запросы и проверки
+
+```sh
+API=http://localhost:3001/api
+# TOKEN — JWT admin/hr/manager, PERIOD_ID — UUID отчётного периода.
+curl -fsS "$API/analytics/overview?period_id=$PERIOD_ID" -H "Authorization: Bearer $TOKEN"
+curl -fsS "$API/analytics/overview?period_id=$PERIOD_ID&search_type=inbound" -H "Authorization: Bearer $TOKEN"
+curl -fsS "$API/analytics/export?period_id=$PERIOD_ID" -H "Authorization: Bearer $TOKEN" -o analytics.csv
+npm test
+npm run lint
+npm run format:check
+docker compose up --build -d
+docker compose ps
+```
+
+Фикстура стратсессии живёт только в изолированной тестовой PostgreSQL: 113673 views,
+11700 → 749 → 165 → 34 → 18 reached; plan 30/41=73.17% проверяется отдельно,
+ИС 18/31=58.06% — отдельно. Есть проверки повторных/revert-событий, медианы,
+границ UTC, NULL-источников, точности фильтров, null/context, manager и CSV.
+Боевой/демо-сид не добавляет тысячи аналитических записей и не меняется этим шагом.
