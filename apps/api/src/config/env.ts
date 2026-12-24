@@ -43,6 +43,12 @@ if (!/^\d+$/.test(ttlValue) || !Number.isSafeInteger(jwtTtlSeconds) || jwtTtlSec
 }
 
 export const env = {
+  hh: {
+    clientId: process.env.HH_CLIENT_ID?.trim() ?? '',
+    clientSecret: process.env.HH_CLIENT_SECRET?.trim() ?? '',
+    accessToken: process.env.HH_ACCESS_TOKEN?.trim() ?? '',
+    userAgent: process.env.HH_USER_AGENT?.trim() || 'HRPortal/0.1 (admin@example.test)',
+  },
   jwtSecret,
   jwtTtlSeconds,
   databaseUrl,

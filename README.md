@@ -3,6 +3,7 @@
 Monorepo: NestJS API, Next.js frontend и PostgreSQL. Реализованы users, вход по JWT,
 четыре роли, справочники, отчётные периоды, кандидаты, API вакансий/отделов/этапов
 и проверка доступности БД. Добавлены applications, события воронки и комментарии.
+Добавлены приём PDF/DOCX, CSV-импорты и HH mock/адаптер.
 UI вакансий/воронки, merge и удаления кандидатов пока нет.
 TypeORM использует миграции; `synchronize` всегда `false`.
 
@@ -404,7 +405,7 @@ Compose пользователь из `POSTGRES_USER` создаётся ста�
 `btree_gist` — trusted extension: нужны CREATE-права на БД либо предварительная
 установка расширения администратором. См. [документацию PostgreSQL](https://www.postgresql.org/docs/17/btree-gist.html).
 
-Для отката **последней** миграции (сейчас это applications, stage_events и comments, их данные будут удалены) остановите API,
+Для отката **последней** миграции (сейчас это integration_configs, integration_items и import_receipts) остановите API,
 чтобы не обслуживать запросы к отсутствующим таблицам:
 
 ```sh
@@ -415,8 +416,8 @@ docker compose start api
 docker compose exec api npm run seed:prod --workspace=@hr-portal/api
 ```
 
-Каждый вызов откатывает одну миграцию. Чтобы откатить справочники после шага 6,
-нужно сначала откатить applications, вакансии, кандидатов, затем повторить команду отката. Откат справочников
+Каждый вызов откатывает одну миграцию. Чтобы откатить справочники после шагов 8+9,
+нужно сначала откатить intake, applications, вакансии, кандидатов, затем повторить команду отката. Откат справочников
 удаляет их таблицы и enum; `users` и общая extension `btree_gist` сохраняются. С хоста доступны `npm run migration:revert` и
 `npm run migration:run`. На чистой БД `docker compose down -v` →
 `docker compose up --build` применяет все миграции; сид затем запускается вручную.
@@ -785,7 +786,195 @@ npm run format:check
 docker compose ps
 ```
 
-Откат последней миграции теперь удаляет applications, stage_events и comments,
+Откат миграции шага 6 (после отката intake) удаляет applications, stage_events и comments,
 сохраняя vacancies/candidates/users. Остановите API, выполните `npm run migration:revert`
 с хоста, затем `npm run migration:run`, запустите API и отдельно вызовите сид.
 Чтобы откатить шаг 5, сначала откатите шаг 6, затем повторите migration:revert.
+
+## Приём откликов: резюме, CSV и интеграции (шаги 8+9)
+
+Только API/БД; frontend не изменён. Все новые endpoints доступны **admin/hr**.
+Manager/interviewer получают 403. Ручной POST /api/applications по-прежнему принимает
+source_id, source_detail и обязательный search_type, возвращает existing_active.
+
+### PDF/DOCX и детерминированный парсер
+
+- `POST /api/candidates/:id/resume` — разобрать резюме существующего кандидата.
+- `POST /api/candidates/from-resume` — предпросмотр или создание кандидата из резюме.
+- Multipart-поле файла: `file`, лимит **10 МиБ (10 × 1024² байт)**, один PDF/DOCX.
+- Без `apply=true` оба endpoints возвращают только результат разбора, **ничего не сохраняют**.
+  При `apply=true` первый обновляет карточку, второй создаёт кандидата и возвращает
+  possible_duplicates. Распознанные поля заменяются, нераспознанные поля существующей
+  карточки сохраняются. Полный текст сохраняется в resume_text. Согласие ПДн автоматически
+  не выставляется. Бинарный файл не сохраняется и не публикуется по URL.
+- Ответ: `parsed`, `resume_text`, `needs_review`, `missing_fields`, `applied`; при сохранении
+  дополнительно поля кандидата и possible_duplicates. Если ФИО не распознано, создание
+  с apply=true возвращает 422; можно передать проверенный `full_name` отдельным полем формы.
+- Ищутся ФИО в первых строках, email/телефон регулярными выражениями, город из встроенного
+  списка, опыт и навыки по заголовкам Опыт/Опыт работы/Experience/Work experience и
+  Навыки/Ключевые навыки/Skills. Зарплата ищется после Salary/Зарплата/Зарплатные ожидания/
+  Ожидаемый доход, включая тыс./k. Валюта и период оплаты не выводятся из суммы автоматически.
+- needs_review=true, если не найдено хотя бы одно из: ФИО, email, phone, city, experience,
+  skills, salary. false означает наличие этих полей, а не гарантию точности эвристик.
+  Парсер без AI/OCR, не ранжирует кандидатов. Скан без текстового слоя требует ручной обработки.
+- Извлечение: `pdf-parse@2.4.5` и `mammoth@1.13.1`, CSV: `csv-parse@7.0.3` (версии закреплены).
+  Проверяются расширение/сигнатура, структура DOCX; ZIP64/шифрованные DOCX запрещены,
+  распакованный DOCX до 30 МиБ и 2000 записей. PDF до 100 страниц, текст до 1 млн символов.
+  Извлечение в worker с лимитом памяти и таймаутом 15 секунд, одновременно не более двух
+  разборов на процесс. 400 — тип/структура файла, 413 — размер, 422 — ошибка извлечения,
+  503 — заняты оба worker. DOCX читается как текст, HTML из документов не рендерится.
+
+```sh
+API=http://localhost:3001/api
+# TOKEN — JWT admin/hr из примера входа выше.
+curl -fsS "$API/candidates/from-resume" -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@apps/api/test/fixtures/resume-complete.pdf'
+curl -fsS "$API/candidates/from-resume" -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@apps/api/test/fixtures/resume-complete.pdf' -F 'apply=true'
+curl -fsS "$API/candidates/$CANDIDATE_ID/resume" -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@apps/api/test/fixtures/resume-partial.docx' -F 'apply=true'
+```
+
+Фикстуры содержат вымышленные контакты example.test. Проверены текст и визуальный вид:
+PDF отрисован PyMuPDF, DOCX — bundled LibreOffice → PDF → PyMuPDF.
+
+### CSV-импорт
+
+`POST /api/import/candidates`, `/view-stats`, `/expenses`, `/hiring-plan` принимают
+multipart `file`, до 10 МиБ. CSV в UTF-8 (BOM допустим), разделитель колонок **запятая**,
+стандартные двойные кавычки/экранирование, переводы строк внутри кавычек разрешены.
+Навыки разделяются `;` внутри одной ячейки. До 5000 строк данных, до 64 КиБ на CSV-запись.
+Неизвестные/повторяющиеся заголовки и синтаксически сломанный CSV дают 400 до записи.
+
+Каждая строка — отдельная транзакция: корректные сохраняются, ошибки не мешают следующим.
+Ответ `{created, skipped, errors:[{line,message}]}`; line — физическая начальная строка
+записи (заголовок — 1). Для upsert `created` считает **записанные строки, включая обновления**,
+skipped — строки без изменений. При ошибке исправьте строку и повторите файл.
+
+Примеры содержимого:
+
+```csv
+full_name,email,phone,city,source_code,work_format,salary_expectation,skills
+Иван Петров,ivan.csv@example.test,+7 (000) 111-22-33,Москва,hh,remote,150000,Python;SQL
+```
+
+Для candidates обязателен full_name. Email/phone нормализуются тем же DTO, что и при
+ручном создании; совпадение любого контакта пропускает строку без изменения кандидата.
+Точный повтор строки без контактов отслеживается реестром import_receipts. Изменённая
+строка без контактов считается новой — надёжного идентификатора в таком CSV нет.
+
+```csv
+vacancy_title,period_code,source_code,views
+Демо: офис-менеджер,p1,hh,500
+Демо: офис-менеджер,p1,,250
+```
+
+Для views обязательны vacancy_id **или** vacancy_title, period_code, views >=0.
+Upsert по `(vacancy_id,period_id,source_id)`, включая source_id=NULL. imported_from=csv.
+
+```csv
+vacancy_title,period_code,source_code,category,amount,comment
+Демо: офис-менеджер,p1,hh,publication,1500.50,Размещение
+,p1,,other,500.00,Общий расход
+```
+
+Для expenses обязательны period_code/category/amount; vacancy и source могут отсутствовать.
+Категории: publication, resume_access, agency, referral, test_payment, other. Сумма >=0,
+не больше 9999999999.99, до двух знаков после **точки**, валюта RUB. Идемпотентность по
+нормализованным vacancy/period/source/category/amount/comment, независимо от имени файла
+и пользователя. Два действительно разных, но полностью одинаковых расхода будут одним:
+для разных расходов укажите различающий comment. Изменённая сумма — новый расход,
+а не исправление прежнего; импорт расходов не является endpoint редактирования.
+
+```csv
+vacancy_title,period_code,planned_positions
+Демо: офис-менеджер,p1,2
+```
+
+Для hiring-plan обязательны vacancy_id или vacancy_title, period_code, planned_positions >=0.
+Upsert по `(vacancy_id,period_id)`. Для всех импортов ссылки должны существовать;
+неоднозначное название вакансии — ошибка строки. Если заданы и id, и title, они должны
+совпадать. Пустой source_code означает NULL; неизвестный непустой код — ошибка.
+Реестр и advisory locks защищают повторные/одновременные импорты; CSV не удаляет строки.
+
+```sh
+curl -fsS "$API/import/candidates" -H "Authorization: Bearer $TOKEN" -F 'file=@candidates.csv'
+curl -fsS "$API/import/view-stats" -H "Authorization: Bearer $TOKEN" -F 'file=@views.csv'
+curl -fsS "$API/import/expenses" -H "Authorization: Bearer $TOKEN" -F 'file=@expenses.csv'
+curl -fsS "$API/import/hiring-plan" -H "Authorization: Bearer $TOKEN" -F 'file=@plan.csv'
+```
+
+### HH и реестр интеграций
+
+Интерфейс ChannelAdapter: fetchVacancies, fetchApplications(since?), fetchResume,
+pushStatus, fetchViewStats. HhAdapter без полного набора трёх credentials использует
+`integrations/fixtures/hh-mock.json`: 2 вакансии, 3 отклика и 3 вымышленных резюме.
+Фикстура копируется в dist при сборке, поэтому mock работает и в Docker.
+AvitoAdapter — pending API, без сетевых запросов; доступен CSV с source_code=avito.
+
+- `GET /api/integrations` — список каналов, mode, capabilities, последний статус.
+- `POST /api/integrations/:channel/sync` — JSON `{}` или `{ "since": "2026-12-01T00:00:00Z" }`.
+- `GET /api/integrations/:channel/status` — сохранённый результат последнего запуска.
+- Статусы сохраняются в integration_configs: idle/running/success/partial/error/
+  pending_mapping/pending; started_at/finished_at/last_success_at, безопасный last_error, summary.
+  Неизвестный канал — 404, одновременно второй sync того же канала — 409.
+  Ошибка канала возвращается как HTTP 200 со status=error/partial, API продолжает работать.
+
+Sync сохраняет внешние вакансии и отклики в integration_items. Вакансии сопоставляются
+по **точному, единственному совпадению title** и сохраняют local_id. Локальные вакансии
+автоматически не создаются: у внешних данных нет обязательных department/HR/manager.
+Несопоставленные отклики, закрытая вакансия или отсутствие активных этапов дают
+pending_mapping, payload сохраняется для повторной обработки. Создайте/подготовьте
+локальную вакансию и повторите sync; готового UI/API ручного маппинга пока нет.
+Демо-названия HH совпадают с двумя демо-вакансиями, поэтому после сида mock sync
+создаёт 3 applications. Кандидаты переиспользуются по email/phone; сохранённый внешний
+ID application не импортируется повторно. Создаются application active + первый этап
+
+- enter одним commit, source=hh, search_type=inbound. Внешнее created_at сохраняется
+  в meta события, локальное applied_at — время приёма. Consent автоматически не выставляется.
+
+Реальный режим: задайте **все три** HH_CLIENT_ID, HH_CLIENT_SECRET, HH_ACCESS_TOKEN
+в .env и HH_USER_AGENT с названием приложения и действующим контактным email:
+
+```dotenv
+HH_CLIENT_ID=your-client-id
+HH_CLIENT_SECRET=your-client-secret
+HH_ACCESS_TOKEN=your-employer-access-token
+HH_USER_AGENT="HRPortal/0.1 (developer@your-company.example)"
+```
+
+```sh
+docker compose up --build -d
+curl -fsS "$API/integrations" -H "Authorization: Bearer $TOKEN"
+curl -fsS "$API/integrations/hh/sync" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{}'
+curl -fsS "$API/integrations/hh/status" -H "Authorization: Bearer $TOKEN"
+```
+
+Токен должен принадлежать работодателю с доступом к нужным вакансиям/откликам.
+Адаптер читает /me, активные вакансии работодателя, коллекции negotiations и резюме,
+с обработкой пагинации и фильтром since по created_at. Используется
+[официальная документация HH API](https://api.hh.ru/openapi/redoc).
+Креды хранятся только в env, не в integration_configs/ответах/логах.
+OAuth-получение и refresh токена не реализованы: готовый токен обновляется вручную.
+Сетевой таймаут до 10 секунд на запрос, общий бюджет экземпляра адаптера 60 секунд,
+до 20 страниц на список и до 100 вакансий. Превышение лимита возвращает явную ошибку,
+а не незаметно урезанный результат. Только HTTPS api.hh.ru, редиректы запрещены.
+Логируются безопасные коды ошибок, без токенов, HTTP-тел ответов или данных резюме.
+В real-режиме pushStatus и fetchViewStats пока не поддерживаются (capabilities=false);
+mock имитирует статус и отдаёт 100 просмотров, реальные просмотры загружайте CSV.
+Реальный протокол покрыт тестовым HTTP-транспортом; живой HH требует ваших ключей и прав.
+
+### Миграция и проверки приёма
+
+`CreateIntake1798170000000` создаёт import_receipts, integration_configs и integration_items;
+бинарного resume_file нет. Сид по-прежнему запускается вручную и сохраняет демо-данные.
+Последний migration:revert теперь откатывает только эти три таблицы; кандидаты,
+applications, expenses, hiring_plan и view_stats остаются. Откат стирает реестр импорта:
+после него повтор расходов может создать дубли, поэтому это операция для тестовой БД.
+Для отката более ранних шагов сначала откатите intake.
+
+Проверки: `npm test`, `npm run lint`, `npm run format:check`; чистый запуск —
+`docker compose down -v && docker compose up --build -d`, затем отдельный seed дважды.
+Для проверки отката остановите api, выполните `npm run migration:revert`, затем
+`npm run migration:run`, запустите api. Тесты используют изолированную PostgreSQL.

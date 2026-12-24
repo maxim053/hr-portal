@@ -7,5 +7,6 @@ import { CandidatesService } from './candidates.service';
   imports: [DatabaseModule],
   controllers: [CandidatesController],
   providers: [CandidatesService],
+  exports: [CandidatesService],
 })
 export class CandidatesModule {}

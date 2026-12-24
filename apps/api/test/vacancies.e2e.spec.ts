@@ -337,6 +337,8 @@ it('migration creates planning/expenses/stats constraints and reverts without lo
     ),
   ).rejects.toThrow();
   // Applications depend on vacancies; roll back the newer migration first.
+  // Intake migration is newer than the migration checked below.
+  await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
   expect(

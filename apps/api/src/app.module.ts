@@ -1,3 +1,6 @@
+import { ResumeModule } from './resume/resume.module';
+import { ImportsModule } from './imports/imports.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 import { ApplicationsModule } from './applications/applications.module';
 import { CommentsModule } from './comments/comments.module';
 import { VacanciesModule } from './vacancies/vacancies.module';
@@ -10,6 +13,9 @@ import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
+    ResumeModule,
+    ImportsModule,
+    IntegrationsModule,
     ApplicationsModule,
     CommentsModule,
     VacanciesModule,

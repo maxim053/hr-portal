@@ -32,6 +32,10 @@ services:
       DEMO_HR_PASSWORD: ${DEMO_HR_PASSWORD:-}
       DEMO_MANAGER_PASSWORD: ${DEMO_MANAGER_PASSWORD:-}
       DEMO_INTERVIEWER_PASSWORD: ${DEMO_INTERVIEWER_PASSWORD:-}
+      HH_CLIENT_ID: ${HH_CLIENT_ID:-}
+      HH_CLIENT_SECRET: ${HH_CLIENT_SECRET:-}
+      HH_ACCESS_TOKEN: ${HH_ACCESS_TOKEN:-}
+      HH_USER_AGENT: ${HH_USER_AGENT:-HRPortal/0.1 (admin@example.test)}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
     ports:
       - '127.0.0.1:${PORT:?PORT is required}:${PORT:?PORT is required}'
