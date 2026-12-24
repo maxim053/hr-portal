@@ -38,6 +38,9 @@ export default function Home() {
   return (
     <main>
       <h1>HR Portal — MVP</h1>
+      <p>
+        <Link href="/candidates">Кандидаты</Link>
+      </p>
       {['admin', 'hr'].includes(user.role) && (
         <p>
           <Link href="/settings/dictionaries">Справочники и периоды</Link>

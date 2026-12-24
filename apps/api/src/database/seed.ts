@@ -1,3 +1,4 @@
+import { seedCandidates } from './seeds/candidates.seed';
 import { seedDictionaries } from './seeds/dictionaries.seed';
 import { isEmail } from 'class-validator';
 import dataSource from './data-source';
@@ -50,6 +51,7 @@ async function seed(): Promise<void> {
   try {
     await dataSource.transaction(async (manager) => {
       await seedDictionaries(manager);
+      await seedCandidates(manager);
       const users = manager.getRepository(User);
       for (const account of accounts) {
         const email = normalizeEmail(account.email);
@@ -68,7 +70,9 @@ async function seed(): Promise<void> {
           .execute();
       }
     });
-    console.log('Seed complete: users and dictionaries exist; existing records were preserved.');
+    console.log(
+      'Seed complete: users, dictionaries and demo candidates exist; existing records were preserved.',
+    );
   } finally {
     await dataSource.destroy();
   }

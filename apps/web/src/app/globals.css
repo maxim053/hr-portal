@@ -141,3 +141,53 @@ th {
   align-items: center;
   gap: 8px;
 }
+
+.candidates {
+  max-width: 1200px;
+  margin: 32px auto;
+}
+.candidate-card {
+  max-width: 800px;
+  margin: 32px auto;
+}
+.candidate-form fieldset {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid #dfe4ec;
+  border-radius: 6px;
+  min-width: 0;
+}
+.candidate-form legend {
+  font-weight: 600;
+}
+textarea {
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid #8794ab;
+  border-radius: 6px;
+  resize: vertical;
+}
+input,
+select,
+textarea {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.preserve-text {
+  white-space: pre-wrap;
+}
+.consent-badge {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+.consent-yes {
+  background: #e4f4e9;
+  color: #15552b;
+}
+.consent-no {
+  background: #fff1d6;
+  color: #754100;
+}

@@ -1,3 +1,4 @@
+import { Candidate } from '../candidates/candidate.entity';
 import { Source } from '../dictionaries/entities/source.entity';
 import { RejectReason } from '../dictionaries/entities/reject-reason.entity';
 import { Tag } from '../dictionaries/entities/tag.entity';
@@ -15,7 +16,7 @@ export default new DataSource({
   url: env.databaseUrl,
   synchronize: false,
   migrationsRun: false,
-  entities: [User, Source, RejectReason, Tag, ReportingPeriod],
+  entities: [User, Source, RejectReason, Tag, ReportingPeriod, Candidate],
   migrations: [join(__dirname, 'migrations', '*{.ts,.js}')],
   connectTimeoutMS: 5000,
   extra: { connectionTimeoutMillis: 5000, query_timeout: 5000 },

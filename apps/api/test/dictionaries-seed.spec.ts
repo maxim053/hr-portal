@@ -77,6 +77,8 @@ it('does not silently suppress period overlap; rolls back the entire seed', asyn
 });
 
 it('rolls back and reapplies the dictionary migration, preserving users and shared extension', async () => {
+  // Roll back the newer candidates migration before checking dictionaries.
+  await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
   const tables = await fixture.database.query(
     "SELECT to_regclass('sources') AS sources, to_regclass('users') AS users",
