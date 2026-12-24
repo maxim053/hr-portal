@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { api, ApiError, type User } from '../lib/api';
+import { api, ApiError, type User, type RequestOptions } from '../lib/api';
 
 interface Session {
   accessToken: string;
@@ -14,7 +14,7 @@ interface AuthContextValue {
   user: User | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  request: <T>(path: string, options?: { method?: string; body?: unknown }) => Promise<T>;
+  request: <T>(path: string, options?: Omit<RequestOptions, 'token'>) => Promise<T>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -54,7 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const token = session?.accessToken;
   const request = useCallback(
-    async <T,>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> => {
+    async <T,>(path: string, options: Omit<RequestOptions, 'token'> = {}): Promise<T> => {
       if (!token) {
         clearSession();
         throw new ApiError(401);

@@ -34,47 +34,53 @@ export default function LoginPage() {
 
   if (user)
     return (
-      <main>
+      <main className="login-card">
         <p role="status">Переходим в HR Portal…</p>
       </main>
     );
 
   return (
-    <main>
-      <h1>HR Portal — MVP</h1>
-      <h2>Вход</h2>
-      <form onSubmit={submit}>
-        <label htmlFor="email">Email</label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="username"
-          required
-          maxLength={320}
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-        <label htmlFor="password">Пароль</label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          maxLength={1024}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <button type="submit" disabled={busy}>
-          {busy ? 'Входим…' : 'Войти'}
-        </button>
-      </form>
-    </main>
+    <div className="login-wrap">
+      <main className="login-card">
+        <div className="brand login-brand">
+          <span className="brand-mark">H</span> HR Portal
+        </div>
+        <h1>Рады видеть вас снова</h1>
+        <p className="muted">Войдите в рабочее пространство подбора</p>
+        <form onSubmit={submit}>
+          <label htmlFor="email">Email</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            required
+            maxLength={320}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+          <label htmlFor="password">Пароль</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            maxLength={1024}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <button type="submit" disabled={busy}>
+            {busy ? 'Входим…' : 'Войти'}
+          </button>
+        </form>
+        <p className="login-footnote">Люди. Команда. Новые возможности.</p>
+      </main>
+    </div>
   );
 }
