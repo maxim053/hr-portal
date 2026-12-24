@@ -296,15 +296,31 @@ export class VacanciesService {
       );
       if (!stage) throw new NotFoundException('Этап не найден.');
       await this.assertStageUnused(m, stageId);
-      await m.query('DELETE FROM vacancy_stages WHERE id=$1', [stageId]);
+      try {
+        await m.query('DELETE FROM vacancy_stages WHERE id=$1', [stageId]);
+      } catch (error) {
+        if (
+          error instanceof QueryFailedError &&
+          (error.driverError as { code?: string }).code === '23503'
+        )
+          throw new ConflictException(
+            'Этап используется в applications или истории событий и не может быть удалён.',
+          );
+        throw error;
+      }
       return { id: stageId, deleted: true };
     });
   }
-  private async assertStageUnused(_m: EntityManager, _stageId: string): Promise<void> {
-    // Step 6: query applications under the same transaction before allowing deletion.
-    // No application references exist yet; a future FK must also enforce this invariant.
-    void _m;
-    void _stageId;
+  private async assertStageUnused(m: EntityManager, stageId: string): Promise<void> {
+    const [row] = await m.query<{ used: boolean }[]>(
+      `SELECT EXISTS(SELECT 1 FROM applications WHERE current_stage_id=$1)
+      OR EXISTS(SELECT 1 FROM stage_events WHERE from_stage_id=$1 OR to_stage_id=$1) AS used`,
+      [stageId],
+    );
+    if (row.used)
+      throw new ConflictException(
+        'Этап используется в applications или истории событий и не может быть удалён.',
+      );
   }
   departments() {
     return this.db.query('SELECT * FROM departments ORDER BY name,id');

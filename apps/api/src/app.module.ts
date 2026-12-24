@@ -1,3 +1,5 @@
+import { ApplicationsModule } from './applications/applications.module';
+import { CommentsModule } from './comments/comments.module';
 import { VacanciesModule } from './vacancies/vacancies.module';
 import { CandidatesModule } from './candidates/candidates.module';
 import { DictionariesModule } from './dictionaries/dictionaries.module';
@@ -8,6 +10,8 @@ import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
+    ApplicationsModule,
+    CommentsModule,
     VacanciesModule,
     AuthModule,
     HealthModule,

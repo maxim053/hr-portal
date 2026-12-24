@@ -2,7 +2,8 @@
 
 Monorepo: NestJS API, Next.js frontend и PostgreSQL. Реализованы users, вход по JWT,
 четыре роли, справочники, отчётные периоды, кандидаты, API вакансий/отделов/этапов
-и проверка доступности БД. UI вакансий, applications, merge и удаления кандидатов пока нет.
+и проверка доступности БД. Добавлены applications, события воронки и комментарии.
+UI вакансий/воронки, merge и удаления кандидатов пока нет.
 TypeORM использует миграции; `synchronize` всегда `false`.
 
 ## Запуск с нуля
@@ -403,7 +404,7 @@ Compose пользователь из `POSTGRES_USER` создаётся ста�
 `btree_gist` — trusted extension: нужны CREATE-права на БД либо предварительная
 установка расширения администратором. См. [документацию PostgreSQL](https://www.postgresql.org/docs/17/btree-gist.html).
 
-Для отката **последней** миграции (сейчас это вакансии и связанные таблицы шага 5, их данные будут удалены) остановите API,
+Для отката **последней** миграции (сейчас это applications, stage_events и comments, их данные будут удалены) остановите API,
 чтобы не обслуживать запросы к отсутствующим таблицам:
 
 ```sh
@@ -414,8 +415,8 @@ docker compose start api
 docker compose exec api npm run seed:prod --workspace=@hr-portal/api
 ```
 
-Каждый вызов откатывает одну миграцию. Чтобы откатить справочники после шага 5,
-нужно сначала откатить вакансии, затем кандидатов, затем повторить команду отката. Откат справочников
+Каждый вызов откатывает одну миграцию. Чтобы откатить справочники после шага 6,
+нужно сначала откатить applications, вакансии, кандидатов, затем повторить команду отката. Откат справочников
 удаляет их таблицы и enum; `users` и общая extension `btree_gist` сохраняются. С хоста доступны `npm run migration:revert` и
 `npm run migration:run`. На чистой БД `docker compose down -v` →
 `docker compose up --build` применяет все миграции; сид затем запускается вручную.
@@ -581,8 +582,8 @@ API для планов, расходов и просмотров пока не�
 `is_active=true` по умолчанию. При PATCH code неизменяем, остальные поля доступны.
 Дубль code/order внутри вакансии — 409. Чтобы поменять местами order, сначала
 перенесите один этап на свободный номер. Проверка ссылок на этап выделена в
-`assertStageUnused`: пока applications нет, она разрешает удаление; на шаге 6
-понадобятся проверка ссылок и FK. Отсутствующий ID этапа или этап другой вакансии — 404.
+`assertStageUnused`: ссылки applications.current_stage_id и stage_events.from/to
+запрещают удаление с 409; FK дополнительно защищают историю. Отсутствующий ID этапа или этап другой вакансии — 404.
 
 При создании пишется первая запись истории `null → open`, поэтому после
 `open → active_search → closed` история содержит три записи. `closed` и `paused`
@@ -647,8 +648,144 @@ npm run format:check
 docker compose ps
 ```
 
-Откат именно шага 5: остановите api, выполните `npm run migration:revert` с хоста,
+Откат именно шага 5 (после отката более поздних миграций): остановите api, выполните `npm run migration:revert` с хоста,
 затем `npm run migration:run` и снова запустите api. Откат удаляет таблицы шага 5
 и users.department_id, сохраняя пользователей, справочники и кандидатов.
 После повторного применения вызовите сид отдельно. Автотест проверяет этот цикл
 в изолированной PostgreSQL, а также CRUD, права, историю, копирование и ограничения БД.
+
+## Applications и история воронки — шаг 6 (только API/БД)
+
+`CreateApplications1798150000000` создаёт applications, stage_events и comments.
+`synchronize=false`; миграции применяются при запуске API, сид — только отдельной
+командой. Уникальности на `(candidate_id,vacancy_id)` нет: повторные отклики сохраняются.
+CHECK в БД запрещает `status='active'` без `current_stage_id`. `withdrawn` зарезервирован
+для будущего отзыва отклика кандидатом и **в MVP не используется**: endpoint для него нет.
+
+Чтение applications и timeline: admin/hr/manager; manager только через отдел вакансии.
+Все операции воронки, включая результат ИС: admin/hr. Interviewer получает 403.
+API возвращает поля application без вложенной карточки кандидата/зарплаты. Комментарии
+доступны admin/hr/manager; manager ограничен своим отделом и создаёт только внутренние
+комментарии (переданное false заменяется на true). Для комментария к candidate нужен
+хотя бы один application кандидата в отделе manager. Существование entity проверяется
+сервисом; polymorphic entity_id не имеет FK на три разные таблицы. Interviewer не
+читает и не создаёт комментарии независимо от is_internal. Публичного доступа нет.
+
+| Метод | Путь                                                | Вход / результат                                                                                                     |
+| ----- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| POST  | `/api/applications`                                 | candidate_id, vacancy_id, search_type (inbound/cold), source_id?, source_detail?; 201, application + existing_active |
+| GET   | `/api/applications`                                 | candidate_id, vacancy_id, status, stage_id, search_type, page, limit; `{items,total,page,limit}`, limit 1–100        |
+| GET   | `/api/applications/:id`                             | Поля application                                                                                                     |
+| GET   | `/api/applications/:id/timeline`                    | События + комментарии application/candidate, хронологически                                                          |
+| POST  | `/api/applications/:id/transition`                  | to_stage_id, comment?                                                                                                |
+| POST  | `/api/applications/:id/revert`                      | to_stage_id, обязательный непустой comment                                                                           |
+| POST  | `/api/applications/:id/reject`                      | rejection_side, rejection_reason_id, comment?                                                                        |
+| POST  | `/api/applications/:id/event`                       | type: no_show/reschedule/no_answer, comment?                                                                         |
+| POST  | `/api/applications/:id/offer`                       | offer_sent_at?, offer_decision?, offer_declined_reason?                                                              |
+| POST  | `/api/applications/:id/hire`                        | exit_date (YYYY-MM-DD), is_result?                                                                                   |
+| POST  | `/api/applications/:id/is-result`                   | is_result, is_completed_at? (YYYY-MM-DD)                                                                             |
+| POST  | `/api/comments`                                     | entity_type (candidate/application/vacancy), entity_id, text, is_internal?; 201                                      |
+| GET   | `/api/comments?entity_type=application&entity_id=…` | Массив комментариев выбранной сущности                                                                               |
+
+Операции над существующим application возвращают 200 с обновлёнными полями.
+DELETE application и общий PATCH не предусмотрены. Невалидный DTO/переход — 400,
+действие над неподходящим статусом — 409, отсутствующая карточка — 404.
+
+### Правила переходов и времени
+
+- Создание на **closed запрещено (400), на paused разрешено**: отклики могут
+  поступать во время приостановки поиска. При отсутствии активных этапов — 400.
+  Первый активный этап по order становится current_stage_id; создаётся enter.
+  `existing_active` содержит другие активные отклики на ту же пару кандидат/вакансия,
+  без только что созданного. Неактивные applications не входят в этот список.
+- Transition ведёт только вперёд на активный этап той же вакансии. Промежуточные
+  активные этапы можно пропустить, только если все они optional; событие будет skip.
+  Неактивные этапы не участвуют в маршруте. Revert допускает более ранний активный
+  этап той же вакансии и требует комментарий.
+- `duration_on_prev_stage_seconds` записывается для **transition, skip, revert,
+  reject и hire**: целые секунды от последнего enter/transition/skip/revert/hire,
+  вошедшего на текущий этап, до времени нового события. Отрицательное значение
+  ограничено нулём. После возврата отсчёт начинается заново. No-show, перенос,
+  нет ответа, оффер и комментарий не сбрасывают отсчёт; у них duration отсутствует/null.
+- Время события берётся из clock_timestamp PostgreSQL после получения блокировок.
+  Время hire-события — время записи найма, оно не подменяется exit_date;
+  duration отражает время на этапе до регистрации найма. `closed_at` при найме
+  всегда равен **exit_date 00:00 UTC**, даже если выход задан будущей датой.
+  Календарные exit_date/is_completed_at возвращаются строками YYYY-MM-DD.
+- Reject проверяет существование причины и соответствие side (либо any), ставит
+  rejected и closed_at. Причина отказа и комментарий сохраняются в application/событии.
+- No_show/reschedule/no_answer изменяют только свой счётчик и updated_at, сохраняют
+  stage/status; события имеют from=to=current_stage_id и duration=null.
+- Offer обновляет поля оффера и пишет meta. Первый вызов без даты/решения ставит
+  текущую дату и pending; последующие сохраняют отсутствующие поля. Declined требует
+  причину; accepted/pending очищают прежнюю причину отклонения. Сам отказ от оффера
+  не закрывает application — для закрытия используется reject.
+- Hire выбирает первый активный этап с маппингом HIRED, иначе сохраняет текущий;
+  current_stage_id и to_stage_id совпадают. is_result по умолчанию pending.
+- Созданный application имеет active. Transition/revert/reject/event/offer/hire
+  доступны только для active (иначе 409); is-result — только для hired. Закрытие
+  вакансии позже не блокирует обработку уже существующих applications.
+- Изменение application и событие атомарны. Блокировки берутся в порядке
+  vacancy → application, совместимом с изменениями этапов. Два одновременных
+  перехода не создают двойную историю; счётчики не теряют инкременты.
+- Удаление этапа со ссылкой current_stage_id или исторической ссылкой from/to
+  возвращает 409. FK дополнительно запрещают удаление используемых этапов.
+
+Timeline — единый массив с `kind: event|comment`, `id`, `occurred_at` и полями
+соответствующей записи; комментарии дополнительно сохраняют created_at/entity_type.
+Сортировка: occurred_at ASC, id ASC, kind ASC. Комментарии кандидата общие для его
+карточки и видны в timeline доступного application; комментарии других applications
+не подмешиваются. Создание комментария не дублирует его отдельным stage_event.
+
+### Примеры curl
+
+TOKEN — JWT admin/hr из примера входа. Для примеров нужен jq.
+
+```sh
+API=http://localhost:3001/api
+CANDIDATE_ID=$(curl -fsS "$API/candidates?limit=1" -H "Authorization: Bearer $TOKEN" | jq -r '.items[0].id')
+VACANCY_ID=$(curl -fsS "$API/vacancies?status=active_search&limit=1" -H "Authorization: Bearer $TOKEN" | jq -r '.items[0].id')
+APPLICATION_ID=$(curl -fsS "$API/applications" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d "$(jq -n --arg candidate "$CANDIDATE_ID" --arg vacancy "$VACANCY_ID" \
+  '{candidate_id:$candidate,vacancy_id:$vacancy,search_type:"inbound"}')" | jq -r '.id')
+NEXT_STAGE_ID=$(curl -fsS "$API/vacancies/$VACANCY_ID/stages" -H "Authorization: Bearer $TOKEN" | jq -r '[.[] | select(.is_active)][1].id')
+curl -fsS "$API/applications/$APPLICATION_ID/transition" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d "$(jq -n --arg stage "$NEXT_STAGE_ID" '{to_stage_id:$stage}')"
+curl -fsS "$API/applications/$APPLICATION_ID/event" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"type":"reschedule","comment":"Перенос встречи"}'
+curl -fsS "$API/applications/$APPLICATION_ID/offer" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"offer_decision":"accepted"}'
+curl -fsS "$API/applications/$APPLICATION_ID/hire" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"exit_date":"2026-12-24"}'
+curl -fsS "$API/applications/$APPLICATION_ID/is-result" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"is_result":"passed","is_completed_at":"2027-03-24"}'
+curl -fsS "$API/comments" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg id "$APPLICATION_ID" '{entity_type:"application",entity_id:$id,text:"Проверка истории",is_internal:true}')"
+curl -fsS "$API/applications/$APPLICATION_ID/timeline" -H "Authorization: Bearer $TOKEN"
+```
+
+### Сид и проверка шага 6
+
+`npm run seed` с хоста или `docker compose exec api npm run seed:prod --workspace=@hr-portal/api`
+создаёт 6 демо-applications на вакансиях Офиса и Склада: отказ company после перехода,
+принятый оффер и найм, неявка, обычный переход, нет ответа + перенос, возврат назад.
+Демо-UUID постоянны; повторный сид не меняет существующие applications и события.
+На закрытую демо-вакансию новый отклик не создаётся. Если нужная демо-вакансия была
+закрыта пользователем до первого сида applications, сид сообщает об этом и откатывается.
+
+```sh
+# Удаляет локальные данные:
+docker compose down -v
+docker compose up --build -d
+docker compose exec api npm run seed:prod --workspace=@hr-portal/api
+docker compose exec api npm run seed:prod --workspace=@hr-portal/api
+npm test
+npm run lint
+npm run format:check
+docker compose ps
+```
+
+Откат последней миграции теперь удаляет applications, stage_events и comments,
+сохраняя vacancies/candidates/users. Остановите API, выполните `npm run migration:revert`
+с хоста, затем `npm run migration:run`, запустите API и отдельно вызовите сид.
+Чтобы откатить шаг 5, сначала откатите шаг 6, затем повторите migration:revert.

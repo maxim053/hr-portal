@@ -77,7 +77,8 @@ it('does not silently suppress period overlap; rolls back the entire seed', asyn
 });
 
 it('rolls back and reapplies the dictionary migration, preserving users and shared extension', async () => {
-  // Roll back vacancies and candidates before checking dictionaries.
+  // Roll back applications, vacancies and candidates before checking dictionaries.
+  await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
