@@ -1,0 +1,277 @@
+{
+  "fileKey": "xmsxPtYjHKyVOWSOAF68R2",
+  "generatedAt": "2026-12-24T13:25:56.556Z",
+  "downloaded": [
+    {
+      "path": "docs/ui/screens/job__111-settings-job-titles.png",
+      "id": "4003:161211",
+      "name": "111. Settings - Job Titles"
+    },
+    {
+      "path": "docs/ui/screens/analytics__106-reports-time-off-schedule.png",
+      "id": "4003:163219",
+      "name": "106. Reports - Time Off Schedule"
+    },
+    {
+      "path": "docs/ui/screens/analytics__105-reports-time-off-balance.png",
+      "id": "4003:163940",
+      "name": "105. Reports - Time Off Balance"
+    },
+    {
+      "path": "docs/ui/screens/analytics__104-reports-offboarding.png",
+      "id": "4003:164485",
+      "name": "104. Reports - Offboarding"
+    },
+    {
+      "path": "docs/ui/screens/analytics__102-reports-headcount.png",
+      "id": "4003:165476",
+      "name": "102. Reports - Headcount"
+    },
+    {
+      "path": "docs/ui/screens/employee__101-reports-employee-turnover-rate.png",
+      "id": "4003:166086",
+      "name": "101. Reports - Employee Turnover Rate"
+    },
+    {
+      "path": "docs/ui/screens/employee__100-reports-employee-data-birthday.png",
+      "id": "4003:166749",
+      "name": "100. Reports - Employee Data - Birthday"
+    },
+    {
+      "path": "docs/ui/screens/employee__99-reports-employee-data-gender.png",
+      "id": "4003:167218",
+      "name": "99. Reports - Employee Data - Gender"
+    },
+    {
+      "path": "docs/ui/screens/employee__98-reports-employee-data-age.png",
+      "id": "4003:167698",
+      "name": "98. Reports - Employee Data - Age"
+    },
+    {
+      "path": "docs/ui/screens/analytics__97-reports.png",
+      "id": "4003:167905",
+      "name": "97. Reports"
+    },
+    {
+      "path": "docs/ui/screens/analytics__reports.png",
+      "id": "4003:167919",
+      "name": "Reports"
+    },
+    {
+      "path": "docs/ui/screens/job__76-recruitment-settings-email-template-details.png",
+      "id": "4003:175332",
+      "name": "76. Recruitment - Settings - Email Template - Details"
+    },
+    {
+      "path": "docs/ui/screens/job__75-recruitment-settings-email-template.png",
+      "id": "4003:175694",
+      "name": "75. Recruitment - Settings - Email Template"
+    },
+    {
+      "path": "docs/ui/screens/job__74-recruitment-settings-tags-sources.png",
+      "id": "4003:175933",
+      "name": "74. Recruitment - Settings - Tags & Sources"
+    },
+    {
+      "path": "docs/ui/screens/job__73-recruitment-settings-hiring-workflow.png",
+      "id": "4003:176194",
+      "name": "73. Recruitment - Settings - Hiring Workflow"
+    },
+    {
+      "path": "docs/ui/screens/candidate__72-candidates-bulk-upload-cv.png",
+      "id": "4003:176937",
+      "name": "72. Candidates - Bulk Upload CV"
+    },
+    {
+      "path": "docs/ui/screens/candidate__71-candidates-add-new-manually.png",
+      "id": "4003:177709",
+      "name": "71. Candidates - Add New Manually"
+    },
+    {
+      "path": "docs/ui/screens/candidate__70-candidates.png",
+      "id": "4003:178378",
+      "name": "70. Candidates"
+    },
+    {
+      "path": "docs/ui/screens/job__69-job-new-job-success.png",
+      "id": "4003:178722",
+      "name": "69. Job - New Job - Success"
+    },
+    {
+      "path": "docs/ui/screens/job__68-job-new-job-hiring-workflow.png",
+      "id": "4003:179150",
+      "name": "68. Job - New Job - Hiring Workflow"
+    },
+    {
+      "path": "docs/ui/screens/job__67-job-new-job-filled.png",
+      "id": "4003:179572",
+      "name": "67. Job - New Job - Filled"
+    },
+    {
+      "path": "docs/ui/screens/job__66-job-new-job.png",
+      "id": "4003:179995",
+      "name": "66. Job - New Job"
+    },
+    {
+      "path": "docs/ui/screens/job__65-job-detail-activity.png",
+      "id": "4003:180671",
+      "name": "65. Job - Detail - Activity"
+    },
+    {
+      "path": "docs/ui/screens/job__64-job-detail-applied-send-email.png",
+      "id": "4003:181332",
+      "name": "64. Job - Detail - Applied - Send Email"
+    },
+    {
+      "path": "docs/ui/screens/job__63-job-detail-applied-evaluation.png",
+      "id": "4003:182029",
+      "name": "63. Job - Detail - Applied - Evaluation"
+    },
+    {
+      "path": "docs/ui/screens/job__62-job-detail-applied-profile.png",
+      "id": "4003:182671",
+      "name": "62. Job - Detail - Applied - Profile"
+    },
+    {
+      "path": "docs/ui/screens/job__61-job-detail-pipeline-view.png",
+      "id": "4003:183194",
+      "name": "61. Job - Detail - Pipeline View"
+    },
+    {
+      "path": "docs/ui/screens/job__60-job-detail-table-view.png",
+      "id": "4003:183798",
+      "name": "60. Job - Detail - Table View"
+    },
+    {
+      "path": "docs/ui/screens/job__59-job-select-status.png",
+      "id": "4003:184120",
+      "name": "59. Job - Select Status"
+    },
+    {
+      "path": "docs/ui/screens/job__58-job.png",
+      "id": "4003:184429",
+      "name": "58. Job"
+    },
+    {
+      "path": "docs/ui/screens/job__recruitment.png",
+      "id": "4003:184443",
+      "name": "Recruitment"
+    },
+    {
+      "path": "docs/ui/screens/employee__49-employee-attendance.png",
+      "id": "4003:187867",
+      "name": "49. Employee Attendance"
+    },
+    {
+      "path": "docs/ui/screens/employee__39-employee-time-off-filter-date.png",
+      "id": "4003:193649",
+      "name": "39. Employee Time Off - Filter Date"
+    },
+    {
+      "path": "docs/ui/screens/employee__38-employee-time-off.png",
+      "id": "4003:194298",
+      "name": "38. Employee Time Off"
+    },
+    {
+      "path": "docs/ui/screens/employee__31-employee-org-chart.png",
+      "id": "4003:198837",
+      "name": "31. Employee - Org Chart"
+    },
+    {
+      "path": "docs/ui/screens/employee__30-employee-directory.png",
+      "id": "4003:199204",
+      "name": "30. Employee - Directory"
+    },
+    {
+      "path": "docs/ui/screens/employee__29-employee-detail-account-setting.png",
+      "id": "4003:199469",
+      "name": "29. Employee - Detail - Account Setting"
+    },
+    {
+      "path": "docs/ui/screens/employee__28-employee-detail-documents-upload.png",
+      "id": "4003:199787",
+      "name": "28. Employee - Detail - Documents - Upload"
+    },
+    {
+      "path": "docs/ui/screens/employee__27-employee-detail-documents.png",
+      "id": "4003:200129",
+      "name": "27. Employee - Detail - Documents"
+    },
+    {
+      "path": "docs/ui/screens/employee__26-employee-detail-payroll.png",
+      "id": "4003:200571",
+      "name": "26. Employee - Detail - Payroll"
+    },
+    {
+      "path": "docs/ui/screens/employee__25-employee-detail-job.png",
+      "id": "4003:201041",
+      "name": "25. Employee - Detail - Job"
+    },
+    {
+      "path": "docs/ui/screens/employee__24-employee-detail-general-edit.png",
+      "id": "4003:201435",
+      "name": "24. Employee - Detail - General - Edit"
+    },
+    {
+      "path": "docs/ui/screens/employee__23-employee-detail-general.png",
+      "id": "4003:201785",
+      "name": "23. Employee - Detail - General"
+    },
+    {
+      "path": "docs/ui/screens/employee__22-employee-new-profile-select-date.png",
+      "id": "4003:202691",
+      "name": "22. Employee - New Profile - Select Date"
+    },
+    {
+      "path": "docs/ui/screens/employee__21-employee-new-profile.png",
+      "id": "4003:203490",
+      "name": "21. Employee - New Profile"
+    },
+    {
+      "path": "docs/ui/screens/employee__20-employee-filter.png",
+      "id": "4003:204254",
+      "name": "20. Employee - Filter"
+    },
+    {
+      "path": "docs/ui/screens/employee__19-employee.png",
+      "id": "4003:205092",
+      "name": "19. Employee"
+    },
+    {
+      "path": "docs/ui/screens/employee__employees.png",
+      "id": "4003:205106",
+      "name": "Employees"
+    },
+    {
+      "path": "docs/ui/screens/home__17-home-v2.png",
+      "id": "4003:206710",
+      "name": "17. Home - V2"
+    },
+    {
+      "path": "docs/ui/screens/home__15-home-v1.png",
+      "id": "4003:208108",
+      "name": "15. Home - V1"
+    },
+    {
+      "path": "docs/ui/screens/home__home-dashboard.png",
+      "id": "4003:208733",
+      "name": "Home - Dashboard"
+    },
+    {
+      "path": "docs/ui/screens/sign-in__3-sign-in-error-state.png",
+      "id": "4003:234686",
+      "name": "3. Sign in - Error State"
+    },
+    {
+      "path": "docs/ui/screens/sign-in__2-sign-in-filled.png",
+      "id": "4003:234770",
+      "name": "2. Sign In - Filled"
+    },
+    {
+      "path": "docs/ui/screens/sign-in__1-sign-in-empty.png",
+      "id": "4003:234843",
+      "name": "1. Sign in - Empty"
+    }
+  ],
+  "failures": []
+}

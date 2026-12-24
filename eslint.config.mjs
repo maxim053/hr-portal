@@ -14,6 +14,20 @@ export default [
   },
   { settings: { next: { rootDir: 'apps/web/' } } },
   js.configs.recommended,
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        URL: 'readonly',
+        setTimeout: 'readonly',
+        fetch: 'readonly',
+        AbortSignal: 'readonly',
+        console: 'readonly',
+        TextDecoder: 'readonly',
+        process: 'readonly',
+      },
+    },
+  },
   ...tseslint.configs.recommended,
   ...nextVitals.map((config) => ({ ...config, files: ['apps/web/**/*.{js,mjs,ts,tsx}'] })),
 ];
