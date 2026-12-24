@@ -1,0 +1,36 @@
+{
+  "name": "hr-portal",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others --names api,web \"npm run dev -w @hr-portal/api\" \"npm run dev -w @hr-portal/web\"",
+    "build": "npm run build --workspaces",
+    "lint": "eslint . && tsc --noEmit -p apps/api/tsconfig.json && tsc --noEmit --incremental false -p apps/web/tsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run build --workspace=@hr-portal/api && vitest run --configLoader native",
+    "migration:run": "npm run migration:run --workspace=@hr-portal/api",
+    "migration:generate": "npm run migration:generate --workspace=@hr-portal/api --",
+    "seed": "npm run seed --workspace=@hr-portal/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "24.19.5",
+    "concurrently": "10.1.0",
+    "dotenv-cli": "11.1.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "4.1.12"
+  },
+  "type": "module"
+}
