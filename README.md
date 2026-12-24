@@ -1,7 +1,7 @@
 # HR Portal — MVP
 
 Monorepo: NestJS API, Next.js frontend и PostgreSQL. Реализованы users, вход по JWT,
-четыре роли и проверка доступности БД. Кандидатов, вакансий и другой бизнес-логики нет.
+четыре роли, справочники, отчётные периоды и проверка доступности БД. Кандидатов, вакансий и другой бизнес-логики нет.
 TypeORM использует миграции; `synchronize` всегда `false`.
 
 ## Запуск с нуля
@@ -202,17 +202,19 @@ npm test
 
 `npm run format` форматирует файлы. `lint` проверяет ESLint и типы приложений.
 `test` компилирует API для корректной поддержки Nest-декораторов, затем запускает
-Vitest. HTTP-тесты используют настоящий Nest, JWT, Argon2id, guards и сервис
-пользователей, но изолированное хранилище вместо БД; отдельная PostgreSQL для них
-не требуется. Миграции и сид проверяются отдельно на PostgreSQL командами выше.
-Тесты покрывают вход, нормализацию email, 401/403, роли, отключение пользователя,
-истечение токена, logout, rate limit, health и валидацию JWT_SECRET.
+Vitest. Для `npm test` нужен работающий Docker (в том числе OrbStack):
+интеграционные тесты справочников через Testcontainers поднимают временные
+PostgreSQL 17, применяют реальные миграции и после проверки удаляют контейнеры.
+Основная БД приложения и `.env` тестами не используются. Первому запуску нужен
+доступ к registry для образов PostgreSQL и служебного контейнера Testcontainers.
+Auth-тесты используют изолированный репозиторий; тесты справочников — настоящую БД,
+Nest, guards и HTTP-запросы. Проверяются CRUD, фильтры, soft-delete, роли, ограничения,
+одновременные конфликты дат и циклов, сид и откат миграции.
 
-Из контейнера проверки можно запустить так:
+Линтер можно запустить и в контейнере; полный `npm test` запускайте с хоста с доступом к Docker:
 
 ```sh
 docker compose exec api npm run lint
-docker compose exec api npm test
 ```
 
 Production-запуск вне Docker после сборки и миграций:
@@ -252,3 +254,166 @@ npm run migration:generate -- src/database/migrations/DescribeChange
 Путь считается от `apps/api`. Если изменений нет, TypeORM завершает генерацию
 с кодом 1 и не создаёт пустую миграцию. Перед применением новых миграций внутри
 Docker пересоберите образы.
+
+## Справочники и отчётные периоды
+
+UI: <http://localhost:3000/settings/dictionaries>, ссылка есть на главной странице
+для admin/hr. Четыре вкладки содержат таблицу, поиск, фильтры, пагинацию, форму
+создания/изменения и деактивацию. Для manager/interviewer отображается 403-заглушка.
+API-чтение при этом разрешено любой авторизованной роли; POST/PATCH/DELETE — admin/hr.
+
+| API                      | Данные и дополнительные фильтры                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `/api/sources`           | Источники: code, name, sort_order, is_active                                             |
+| `/api/reject-reasons`    | Причины: code, name, side, parent_id, sort_order, is_active; фильтры `side`, `parent_id` |
+| `/api/tags`              | Теги: уникальное name, is_active                                                         |
+| `/api/reporting-periods` | Периоды: code, name, type, start_date, end_date, is_active; фильтр `type`                |
+
+У всех записей есть UUID id, created_at и updated_at. Все списки поддерживают
+`search`, `is_active=true|false`, `page` (по умолчанию 1), `limit` (по умолчанию 20,
+максимум 100) и возвращают строго `{items, total, page, limit}`. Без `is_active`
+возвращаются и активные, и неактивные записи. Поиск нечувствителен к регистру,
+работает по name и code (у тегов только name), символы `%`/`_` ищутся буквально.
+Источники/причины сортируются по sort_order, теги — по name, периоды — по start_date;
+UUID используется как дополнительный ключ для стабильной пагинации.
+
+POST возвращает 201 и созданную запись. PATCH и DELETE возвращают 200 и запись.
+DELETE **не удаляет строку**, а устанавливает `is_active=false`, в том числе у тегов.
+Повторная деактивация допустима. Через PATCH можно восстановить `is_active=true`.
+Деактивация причины не меняет дочерние записи. Родитель может быть неактивным.
+`parent_id=null` в фильтре выбирает корневые причины, в PATCH — убирает родителя.
+
+Правила и ошибки:
+
+- code уникален внутри своего справочника, 2–64 символа, `^[a-z0-9][a-z0-9_-]*$`;
+  uppercase-коды не нормализуются, а отклоняются с 400.
+- name обрезается по краям, длина после trim — 1–255. У тегов name уникален;
+  у других справочников уникален code. Уникальность тегов чувствительна к регистру.
+- side: `company`, `candidate`, `any`; type: `custom_4week`, `month`, `quarter`, `year`.
+- Даты: реальные календарные даты `YYYY-MM-DD`, `start_date < end_date`.
+  Невалидные поля, UUID, даты и отсутствующий родитель дают 400, отсутствующая
+  изменяемая запись — 404, дубль кода/названия — 409.
+- Периоды используют границы **[start_date, end_date)**: конец не включён.
+  Например, январь — `2026-01-01` → `2026-02-01`. Соседние периоды допустимы.
+  Пересечения **одного типа**, включая неактивные периоды, дают 422 с сообщением.
+  Разные типы могут пересекаться. Правило гарантируется exclusion constraint БД,
+  в том числе при одновременных запросах.
+- Причина не может ссылаться на себя или своего потомка. Циклы дают 400.
+  Проверка всех предков и изменение выполняются в одной транзакции под общим
+  advisory lock: одновременные A→B и B→A также не создадут цикл. Глубина не ограничена.
+
+### Сид-значения справочников
+
+Запускаются **только явной командой** `npm run seed` (хост) или
+`docker compose exec api npm run seed:prod --workspace=@hr-portal/api` (Docker).
+Сид не является частью startup API. Перезапуск контейнера не запускает его.
+Используется `ON CONFLICT (code) DO NOTHING`: существующие записи, их названия,
+даты, порядок и активность не перезаписываются. Изменённый пользователем code
+становится другим ключом: при следующем сиде исходный код будет добавлен снова.
+
+Источники:
+
+| code     | name          |
+| -------- | ------------- |
+| hh       | HeadHunter    |
+| avito    | Авито         |
+| habr     | Хабр Карьера  |
+| telegram | Telegram      |
+| site     | Сайт компании |
+| email    | Email         |
+| manual   | Ручной ввод   |
+| referral | Рекомендация  |
+| agency   | Агентство     |
+| other    | Другое        |
+
+Причины отказов (все изначально без родителя):
+
+| code                  | name                       | side      |
+| --------------------- | -------------------------- | --------- |
+| requirements_mismatch | Несоответствие требованиям | company   |
+| test_failed           | Не прошёл тест/ИС          | company   |
+| offer_declined        | Отказ от оффера            | candidate |
+| no_show               | Неявка                     | candidate |
+| no_response           | Нет ответа                 | candidate |
+| changed_mind          | Передумал                  | candidate |
+| other                 | Другое                     | any       |
+
+Периоды: 11 интервалов `p1`–`p11` с названиями P1–P11 по 28 дней, начиная
+с 01.01.2026. P1: `[2026-01-01, 2026-01-29)`, P11: `[2026-10-08, 2026-11-05)`.
+Они не покрывают весь год. Дополнительно создаются 12 календарных месяцев
+`month_2026_01`–`month_2026_12` и 4 квартала `quarter_2026_q1`–`quarter_2026_q4`.
+Всего 27 периодов. Годовой период и теги автоматически не создаются.
+
+Если отсутствующий сид-период пересекается с пользовательским периодом того же
+типа, сид выдаёт понятную ошибку и откатывает **всю** транзакцию. Конфликт не
+игнорируется; автоматический запуск API от такого конфликта не зависит.
+
+### Примеры curl для справочников
+
+Сначала получите токен admin или hr через login, как описано выше, и задайте `TOKEN`.
+
+```sh
+curl -sS 'http://localhost:3001/api/sources?search=hh&is_active=true&page=1&limit=20' \
+  -H "Authorization: Bearer $TOKEN"
+
+curl -i http://localhost:3001/api/sources \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"code":"example_source","name":"Новый источник","sort_order":10}'
+
+SOURCE_ID='<id созданного источника>'
+curl -i -X PATCH "http://localhost:3001/api/sources/$SOURCE_ID" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Изменённый источник"}'
+curl -i -X DELETE "http://localhost:3001/api/sources/$SOURCE_ID" \
+  -H "Authorization: Bearer $TOKEN"
+
+curl -i http://localhost:3001/api/reject-reasons \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"code":"example_reason","name":"Пример причины","side":"company","parent_id":null}'
+curl -sS 'http://localhost:3001/api/reject-reasons?side=company&parent_id=null' \
+  -H "Authorization: Bearer $TOKEN"
+
+curl -i http://localhost:3001/api/tags \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Пример тега"}'
+
+curl -i http://localhost:3001/api/reporting-periods \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"code":"year_2026","name":"2026 год","type":"year","start_date":"2026-01-01","end_date":"2027-01-01"}'
+curl -sS 'http://localhost:3001/api/reporting-periods?type=month&is_active=true' \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Повторный POST с тем же code/name даёт 409. Новый месячный период внутри января
+2026 с другим code даёт 422. Аналогичные POST/PATCH/DELETE с токеном interviewer
+дают 403, GET — 200.
+
+### Миграция, btree_gist и откат
+
+`CreateDictionaries1798120000000` создаёт четыре таблицы, два enum, индексы и
+exclusion constraint. UNIQUE уже создаёт индексы по code/name; дополнительных
+дублирующих индексов нет. Отдельно индексируются reject_reasons(side) и
+reporting_periods(type, start_date).
+
+Миграция выполняет `CREATE EXTENSION IF NOT EXISTS btree_gist`. В текущем локальном
+Compose пользователь из `POSTGRES_USER` создаётся стандартным образом PostgreSQL
+как superuser и может установить расширение. Чистый запуск проверяется именно
+под ним. При использовании отдельного непривилегированного пользователя БД
+`btree_gist` — trusted extension: нужны CREATE-права на БД либо предварительная
+установка расширения администратором. См. [документацию PostgreSQL](https://www.postgresql.org/docs/17/btree-gist.html).
+
+Для отката **последней** миграции (удаляет данные справочников) остановите API,
+чтобы не обслуживать запросы к отсутствующим таблицам:
+
+```sh
+docker compose stop api
+docker compose run --rm --no-deps api npm run migration:revert:prod --workspace=@hr-portal/api
+docker compose run --rm --no-deps api npm run migration:run:prod --workspace=@hr-portal/api
+docker compose start api
+docker compose exec api npm run seed:prod --workspace=@hr-portal/api
+```
+
+Откат удаляет только таблицы справочников/периодов и их enum. `users` и общая
+extension `btree_gist` сохраняются. С хоста доступны `npm run migration:revert` и
+`npm run migration:run`. На чистой БД `docker compose down -v` →
+`docker compose up --build` применяет обе миграции; сид затем запускается вручную.

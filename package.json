@@ -18,7 +18,8 @@
     "test": "npm run build --workspace=@hr-portal/api && vitest run --configLoader native",
     "migration:run": "npm run migration:run --workspace=@hr-portal/api",
     "migration:generate": "npm run migration:generate --workspace=@hr-portal/api --",
-    "seed": "npm run seed --workspace=@hr-portal/api"
+    "seed": "npm run seed --workspace=@hr-portal/api",
+    "migration:revert": "npm run migration:revert --workspace=@hr-portal/api"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

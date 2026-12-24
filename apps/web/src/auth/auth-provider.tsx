@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { api, type User } from '../lib/api';
+import { api, ApiError, type User } from '../lib/api';
 
 interface Session {
   accessToken: string;
@@ -14,6 +14,7 @@ interface AuthContextValue {
   user: User | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  request: <T>(path: string, options?: { method?: string; body?: unknown }) => Promise<T>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -51,6 +52,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [session, clearSession]);
 
+  const token = session?.accessToken;
+  const request = useCallback(
+    async <T,>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> => {
+      if (!token) {
+        clearSession();
+        throw new ApiError(401);
+      }
+      try {
+        return await api<T>(path, { ...options, token });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) clearSession();
+        throw error;
+      }
+    },
+    [token, clearSession],
+  );
+
   const login = async (email: string, password: string) => {
     const result = await api<{ accessToken: string; user: User }>('/auth/login', {
       method: 'POST',
@@ -79,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user: session?.user ?? null, login, logout }}>
+    <AuthContext.Provider value={{ user: session?.user ?? null, login, logout, request }}>
       {children}
     </AuthContext.Provider>
   );

@@ -13,8 +13,11 @@ export interface User {
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number) {
-    super(`API returned HTTP ${status}`);
+  constructor(
+    public readonly status: number,
+    message?: string,
+  ) {
+    super(message ?? `API returned HTTP ${status}`);
   }
 }
 
@@ -32,6 +35,10 @@ export async function api<T>(
     cache: 'no-store',
     signal: AbortSignal.timeout(7000),
   });
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    const message = Array.isArray(error?.message) ? error.message.join(' ') : error?.message;
+    throw new ApiError(response.status, typeof message === 'string' ? message : undefined);
+  }
   return response.json() as Promise<T>;
 }

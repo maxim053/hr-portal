@@ -11,7 +11,9 @@
     "migration:run:prod": "typeorm migration:run -d dist/database/data-source.js",
     "seed": "dotenv -e ../../.env -- ts-node src/database/seed.ts",
     "seed:prod": "node dist/database/seed.js",
-    "start:prod": "npm run migration:run:prod && node dist/main.js"
+    "start:prod": "npm run migration:run:prod && node dist/main.js",
+    "migration:revert": "dotenv -e ../../.env -- typeorm-ts-node-commonjs migration:revert -d src/database/data-source.ts",
+    "migration:revert:prod": "typeorm migration:revert -d dist/database/data-source.js"
   },
   "dependencies": {
     "@nestjs/common": "12.7.6",
@@ -25,12 +27,14 @@
     "@nestjs/throttler": "6.8.0",
     "argon2": "0.45.3",
     "class-validator": "0.15.1",
-    "class-transformer": "0.5.1"
+    "class-transformer": "0.5.1",
+    "@nestjs/mapped-types": "12.0.2"
   },
   "devDependencies": {
     "@nestjs/cli": "12.1.0",
     "ts-node": "10.9.2",
     "@nestjs/testing": "12.7.6",
-    "@types/express": "5.0.6"
+    "@types/express": "5.0.6",
+    "@testcontainers/postgresql": "12.2.3"
   }
 }

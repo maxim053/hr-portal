@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../auth/auth-provider';
 import { api } from '../lib/api';
@@ -37,6 +38,11 @@ export default function Home() {
   return (
     <main>
       <h1>HR Portal — MVP</h1>
+      {['admin', 'hr'].includes(user.role) && (
+        <p>
+          <Link href="/settings/dictionaries">Справочники и периоды</Link>
+        </p>
+      )}
       <dl>
         <dt>Имя</dt>
         <dd>{user.name}</dd>

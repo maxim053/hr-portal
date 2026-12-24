@@ -68,3 +68,76 @@ dd {
   margin: 4px 0 0;
   overflow-wrap: anywhere;
 }
+
+.dictionaries {
+  max-width: 1200px;
+  margin: 32px auto;
+}
+a {
+  color: #234cc0;
+}
+.tabs,
+.pagination,
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tabs {
+  margin: 24px 0;
+}
+.tabs [aria-selected='false'] {
+  background: #e8edf7;
+  color: #172033;
+}
+.dictionary-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+label {
+  display: grid;
+  gap: 6px;
+}
+select {
+  padding: 10px 12px;
+  font: inherit;
+  border: 1px solid #8794ab;
+  border-radius: 6px;
+  background: white;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid #dfe4ec;
+  overflow-wrap: anywhere;
+}
+th {
+  background: #f5f7fa;
+}
+.pagination {
+  margin-top: 16px;
+}
+.dictionary-editor {
+  border-top: 1px solid #dfe4ec;
+  margin-top: 32px;
+  padding-top: 16px;
+}
+.dictionary-editor form {
+  max-width: 560px;
+}
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
