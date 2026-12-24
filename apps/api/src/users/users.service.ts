@@ -13,6 +13,7 @@ export function publicUser(user: User) {
     name: user.name,
     email: user.email,
     role: user.role,
+    department_id: user.department_id,
     is_active: user.is_active,
     created_at: user.created_at,
     updated_at: user.updated_at,

@@ -1,3 +1,4 @@
+import { seedVacancies } from './seeds/vacancies.seed';
 import { seedCandidates } from './seeds/candidates.seed';
 import { seedDictionaries } from './seeds/dictionaries.seed';
 import { isEmail } from 'class-validator';
@@ -69,9 +70,10 @@ async function seed(): Promise<void> {
           .orIgnore()
           .execute();
       }
+      await seedVacancies(manager);
     });
     console.log(
-      'Seed complete: users, dictionaries and demo candidates exist; existing records were preserved.',
+      'Seed complete: users, dictionaries and demo candidates and vacancies exist; existing records were preserved.',
     );
   } finally {
     await dataSource.destroy();

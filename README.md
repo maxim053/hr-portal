@@ -1,7 +1,8 @@
 # HR Portal — MVP
 
 Monorepo: NestJS API, Next.js frontend и PostgreSQL. Реализованы users, вход по JWT,
-четыре роли, справочники, отчётные периоды, кандидаты и проверка доступности БД. Вакансий, воронки, merge и удаления кандидатов пока нет.
+четыре роли, справочники, отчётные периоды, кандидаты, API вакансий/отделов/этапов
+и проверка доступности БД. UI вакансий, applications, merge и удаления кандидатов пока нет.
 TypeORM использует миграции; `synchronize` всегда `false`.
 
 ## Запуск с нуля
@@ -402,7 +403,7 @@ Compose пользователь из `POSTGRES_USER` создаётся ста�
 `btree_gist` — trusted extension: нужны CREATE-права на БД либо предварительная
 установка расширения администратором. См. [документацию PostgreSQL](https://www.postgresql.org/docs/17/btree-gist.html).
 
-Для отката **последней** миграции (сейчас это кандидаты, их данные будут удалены) остановите API,
+Для отката **последней** миграции (сейчас это вакансии и связанные таблицы шага 5, их данные будут удалены) остановите API,
 чтобы не обслуживать запросы к отсутствующим таблицам:
 
 ```sh
@@ -413,8 +414,8 @@ docker compose start api
 docker compose exec api npm run seed:prod --workspace=@hr-portal/api
 ```
 
-Каждый вызов откатывает одну миграцию. Чтобы откатить справочники после шага 4,
-нужно сначала откатить кандидатов, затем повторить команду отката. Откат справочников
+Каждый вызов откатывает одну миграцию. Чтобы откатить справочники после шага 5,
+нужно сначала откатить вакансии, затем кандидатов, затем повторить команду отката. Откат справочников
 удаляет их таблицы и enum; `users` и общая extension `btree_gist` сохраняются. С хоста доступны `npm run migration:revert` и
 `npm run migration:run`. На чистой БД `docker compose down -v` →
 `docker compose up --build` применяет все миграции; сид затем запускается вручную.
@@ -546,3 +547,108 @@ work_format enum и индексы phone/source_id/created_at/lower(email).
 каскадно удаляет его связи. Сервис физическое удаление не предоставляет.
 Тесты кандидатов работают с отдельным PostgreSQL в Testcontainers и не изменяют
 рабочие записи приложения.
+
+## Вакансии и отделы (шаг 5: только API и БД)
+
+Миграция `CreateVacancies1798140000000` создаёт `departments`, `stage_templates`,
+`vacancies`, `vacancy_stages`, `vacancy_status_history`, `hiring_plan`, `expenses`,
+`vacancy_view_stats` и добавляет nullable `users.department_id`. Новые таблицы вакансий
+управляются SQL-миграцией TypeORM; запросы сервиса параметризованы. `synchronize=false`.
+API для планов, расходов и просмотров пока нет; план возвращается в карточке вакансии.
+У просмотров уникальность `(vacancy_id, period_id, source_id)` действует и при `source_id=NULL`.
+
+Чтение вакансий: admin/hr/manager. Manager видит только свой `department_id`,
+без отдела получает пустой список; карточка/этапы чужого отдела возвращают 403.
+Проверяется актуальный отдел пользователя из БД, а не сохранённое значение в JWT.
+Зарплатные поля вакансии для manager исключены из ответов. Interviewer получает 403.
+Создание и все изменения доступны только admin/hr.
+
+| Метод                | Путь                                                                   | Назначение                                                       |
+| -------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| GET                  | `/api/vacancies?search=&status=&department_id=&priority=&page=&limit=` | Поиск по title, фильтры, `{items,total,page,limit}`, limit 1–100 |
+| GET                  | `/api/vacancies/:id`                                                   | Карточка + stages + status_history + hiring_plan                 |
+| POST                 | `/api/vacancies`                                                       | Создание по template_code: inbound или cold; 201                 |
+| PATCH                | `/api/vacancies/:id`                                                   | Поля вакансии; status, stages и системные поля запрещены         |
+| POST                 | `/api/vacancies/:id/status`                                            | `{status,reason}`, 200; история и даты меняются атомарно         |
+| POST                 | `/api/vacancies/:id/copy`                                              | Копия полей и этапов, 201; статус open, история и план пустые    |
+| GET / POST           | `/api/vacancies/:id/stages`                                            | Список / добавление этапа                                        |
+| PATCH / DELETE       | `/api/vacancies/:id/stages/:stageId`                                   | Изменение / удаление конкретного этапа                           |
+| GET / POST           | `/api/departments`                                                     | Все отделы (массив) / создание                                   |
+| GET / PATCH / DELETE | `/api/departments/:id`                                                 | Карточка / изменение / деактивация (`is_active=false`)           |
+
+Отделы читают все авторизованные роли, изменяют admin/hr. Имена отделов уникальны (409).
+Этап создаётся с `code`, `name`, `order`, `maps_to_analytic_stage`; `is_optional=false`,
+`is_active=true` по умолчанию. При PATCH code неизменяем, остальные поля доступны.
+Дубль code/order внутри вакансии — 409. Чтобы поменять местами order, сначала
+перенесите один этап на свободный номер. Проверка ссылок на этап выделена в
+`assertStageUnused`: пока applications нет, она разрешает удаление; на шаге 6
+понадобятся проверка ссылок и FK. Отсутствующий ID этапа или этап другой вакансии — 404.
+
+При создании пишется первая запись истории `null → open`, поэтому после
+`open → active_search → closed` история содержит три записи. `closed` и `paused`
+требуют непустую reason (400). Закрытие заполняет `actual_close_at` и `closing_reason`.
+Повтор текущего статуса не создаёт лишней записи. Повторное открытие закрытой
+вакансии (смена closed на другой статус) создаёт **новую вакансию** с копией этапов,
+`is_reopen=true` и `reopened_from_vacancy_id` исходной вакансии. Ответ содержит новый id;
+исходная остаётся закрытой с прежней историей. У новой вакансии новый opened_at,
+пустые actual_close_at/closing_reason и одна начальная запись истории. Обычная
+операция copy не помечает вакансию как reopened и не копирует историю.
+
+Сид запускается только явно, как и раньше:
+
+```sh
+npm run seed  # с хоста, DATABASE_URL использует localhost
+# либо в контейнере, где DATABASE_URL использует postgres:
+docker compose exec api npm run seed:prod --workspace=@hr-portal/api
+```
+
+Сид добавляет отделы Офис, Склад, Маркетинг, Аналитика, Дизайн; demo manager
+назначается в Офис, только если его отдел ещё не задан. Шаблон inbound содержит
+12 этапов, cold — 13. Начальные этапы маппятся в RESPONSES, звонок HR/собеседования/
+личностный тест — INTERVIEWS, тестовое задание и тестовая неделя — INTERNSHIPS,
+оффер — OFFERS, выход и прохождение ИС — HIRED. Задание, личностный тест и тестовая
+неделя помечены необязательными. Каждый шаблон — default для своего funnel_type.
+
+Три демо-вакансии: офис-менеджер (Офис, active_search), кладовщик (Склад, paused),
+маркетолог (Маркетинг, closed с причиной). Этапы копируются из шаблонов.
+Фиксированные UUID демо-вакансий защищают от дублей даже после переименования;
+повторный сид сохраняет изменения вакансий, этапов, шаблонов и назначенный отдел manager.
+
+Пример (нужен jq; TOKEN — JWT admin/hr из примера login выше):
+
+```sh
+API=http://localhost:3001/api
+DEPARTMENT_ID=$(curl -fsS "$API/departments" -H "Authorization: Bearer $TOKEN" | jq -r '.[] | select(.name=="Офис") | .id')
+# Укажите UUID пользователей HR и руководителя (например, id из их /auth/me).
+HR_ID='<uuid HR>'
+MANAGER_ID='<uuid manager>'
+VACANCY_ID=$(curl -fsS "$API/vacancies" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d "$(jq -n \
+  --arg department "$DEPARTMENT_ID" --arg hr "$HR_ID" --arg manager "$MANAGER_ID" \
+  '{title:"Аналитик",department_id:$department,hr_owner_id:$hr,hiring_manager_id:$manager,positions_count:1,priority:"high",template_code:"inbound"}')" | jq -r '.id')
+curl -fsS "$API/vacancies/$VACANCY_ID" -H "Authorization: Bearer $TOKEN"
+curl -fsS "$API/vacancies/$VACANCY_ID/status" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"status":"active_search"}'
+curl -fsS "$API/vacancies/$VACANCY_ID/status" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"status":"closed","reason":"Сотрудник принят"}'
+curl -fsS -X POST "$API/vacancies/$VACANCY_ID/copy" -H "Authorization: Bearer $TOKEN"
+```
+
+Проверка с чистой БД (удаляет локальные данные):
+
+```sh
+docker compose down -v
+docker compose up --build -d
+docker compose exec api npm run seed:prod --workspace=@hr-portal/api
+docker compose exec api npm run seed:prod --workspace=@hr-portal/api
+npm test
+npm run lint
+npm run format:check
+docker compose ps
+```
+
+Откат именно шага 5: остановите api, выполните `npm run migration:revert` с хоста,
+затем `npm run migration:run` и снова запустите api. Откат удаляет таблицы шага 5
+и users.department_id, сохраняя пользователей, справочники и кандидатов.
+После повторного применения вызовите сид отдельно. Автотест проверяет этот цикл
+в изолированной PostgreSQL, а также CRUD, права, историю, копирование и ограничения БД.

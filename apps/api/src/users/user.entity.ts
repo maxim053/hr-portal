@@ -1,5 +1,8 @@
+import { Department } from '../vacancies/department.entity';
 import {
   Check,
+  ManyToOne,
+  JoinColumn,
   Column,
   CreateDateColumn,
   Entity,
@@ -30,6 +33,13 @@ export class User {
 
   @Column({ type: 'boolean', default: true })
   is_active!: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  department_id!: string | null;
+
+  @ManyToOne(() => Department, { nullable: true })
+  @JoinColumn({ name: 'department_id', foreignKeyConstraintName: 'users_department_id_fkey' })
+  department?: Department | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   created_at!: Date;
