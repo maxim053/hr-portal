@@ -1,3 +1,5 @@
+import { AuditModule } from './audit/audit.module';
+import { PrivacyModule } from './privacy/privacy.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { ResumeModule } from './resume/resume.module';
 import { ImportsModule } from './imports/imports.module';
@@ -14,6 +16,8 @@ import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
+    AuditModule,
+    PrivacyModule,
     AnalyticsModule,
     ResumeModule,
     ImportsModule,

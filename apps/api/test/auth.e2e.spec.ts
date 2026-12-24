@@ -72,6 +72,8 @@ beforeEach(async () => {
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(DataSource)
     .useValue({
+      subscribers: [],
+      manager: { query: async () => [{ id: 'audit-test' }] },
       getRepository: () => repository,
       query: async () => {
         if (!databaseAvailable) throw new Error('Database unavailable');

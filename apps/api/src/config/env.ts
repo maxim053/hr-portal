@@ -42,7 +42,22 @@ if (!/^\d+$/.test(ttlValue) || !Number.isSafeInteger(jwtTtlSeconds) || jwtTtlSec
   throw new Error('Environment: JWT_TTL_SECONDS must be a positive integer in seconds.');
 }
 
+const retentionValue = process.env.PD_RETENTION_DAYS ?? '365';
+const pdRetentionDays = Number(retentionValue);
+if (
+  !/^\d+$/.test(retentionValue) ||
+  !Number.isSafeInteger(pdRetentionDays) ||
+  pdRetentionDays < 1 ||
+  pdRetentionDays > 36500
+)
+  throw new Error('Environment: PD_RETENTION_DAYS must be an integer between 1 and 36500.');
+const cronValue = process.env.CRON_ENABLED ?? 'true';
+if (!['true', 'false'].includes(cronValue))
+  throw new Error('Environment: CRON_ENABLED must be true or false.');
+
 export const env = {
+  pdRetentionDays,
+  cronEnabled: cronValue === 'true',
   hh: {
     clientId: process.env.HH_CLIENT_ID?.trim() ?? '',
     clientSecret: process.env.HH_CLIENT_SECRET?.trim() ?? '',

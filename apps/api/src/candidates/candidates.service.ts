@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Brackets, DataSource, DeepPartial, EntityManager, In } from 'typeorm';
 import { Candidate } from './candidate.entity';
 import { CreateCandidateDto, ListCandidatesDto, UpdateCandidateDto } from './candidates.dto';
@@ -197,6 +202,8 @@ export class CandidatesService {
               throw error;
             });
         } else candidate = repository.create();
+        if (candidate.is_anonymized)
+          throw new ConflictException('Обезличенного кандидата нельзя изменять.');
         repository.merge(candidate, await this.normalize(body, manager));
         const saved = await repository.save(candidate);
         const complete = await this.find(saved.id, manager);

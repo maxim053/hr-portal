@@ -360,6 +360,8 @@ it('manager/interviewer cannot upload/import/sync or read integration registry',
   }
 });
 it('intake migration reverts/reapplies and existing demo seed still works', async () => {
+  // Privacy/audit is newer than the migration checked below.
+  await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
   expect(
     (

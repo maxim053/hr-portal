@@ -526,6 +526,8 @@ it('seed creates six histories and is idempotent without overwriting user change
 });
 it('migration reverts and reapplies preserving vacancies, candidates and users', async () => {
   // Intake migration is newer than the migration checked below.
+  // Privacy/audit is newer than the migration checked below.
+  await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
   await fixture.database.undoLastMigration();
   expect(

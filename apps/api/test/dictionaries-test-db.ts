@@ -5,6 +5,8 @@ import type { DataSource as DataSourceType } from 'typeorm';
 export const compiled = createRequire(import.meta.url);
 process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test';
 process.env.PORT = '3001';
+process.env.CRON_ENABLED = 'false';
+process.env.PD_RETENTION_DAYS = '365';
 process.env.JWT_SECRET = 'isolated-dictionaries-test-secret-at-least-32-characters';
 process.env.JWT_TTL_SECONDS = '28800';
 
