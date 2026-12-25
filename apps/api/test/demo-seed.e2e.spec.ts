@@ -68,7 +68,7 @@ it('fresh December demo has positive time-to-hire, costs, plan and all funnel st
   const result = await get(`/analytics/overview?period_id=${period}`);
   expect(result.status).toBe(200);
   expect(result.body.views_total).toBe(35897);
-  expect(result.body.kpi.time_to_hire_days).toBeCloseTo(8.63, 2);
+  expect(result.body.kpi.time_to_hire_days).toBe(9);
   expect(result.body.kpi.plan_completion_percent).toBe(75);
   expect(result.body.cost.direct_cost).toBe(30000);
   expect(result.body.cost.successful_hire_cost).toBe(45000);

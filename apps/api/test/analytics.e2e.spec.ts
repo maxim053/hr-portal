@@ -102,7 +102,7 @@ it('plan 30/41 rounds to 73.17%; completed IS 18/31 rounds to 58.06%', async () 
   const { body: p } = await call('overview', { vacancy_id: ids.plan, period_id: ids.feb });
   expect(p.plan).toMatchObject({ planned_total: 41, hired_total: 30, completion_percent: 73.17 });
   expect(p.kpi.plan_completion_percent).toBe(73.17);
-  expect(p.kpi.time_to_hire_days).toBe(9.5);
+  expect(p.kpi.time_to_hire_days).toBe(10);
   const { body: i } = await call('overview', { vacancy_id: ids.probation });
   expect(i.kpi).toMatchObject({
     is_result_passed: 18,
@@ -351,5 +351,32 @@ it('cumulative reach counts skipped analytic stages and future exits never enter
       [a.id, a.exit_date, a.is_result, a.is_completed_at],
     );
     await fixture.database.query('DELETE FROM reporting_periods WHERE id=$1', [period]);
+  }
+});
+
+it.each([
+  ['2026-01-15', 0],
+  ['2026-01-16', 1],
+  ['2026-01-14', 0],
+])('time to hire uses non-negative calendar days: exit %s → %i', async (exitDate, expected) => {
+  const [original] = await fixture.database.query(
+    "SELECT id, applied_at, exit_date FROM applications WHERE vacancy_id=$1 AND status='hired'",
+    [ids.cold],
+  );
+  try {
+    await fixture.database.query(
+      "UPDATE applications SET applied_at='2026-01-15T23:30:00Z',exit_date=$2 WHERE id=$1",
+      [original.id, exitDate],
+    );
+    const { status, body } = await call('overview', { vacancy_id: ids.cold });
+    expect(status).toBe(200);
+    expect(body.kpi.hired).toBe(1);
+    expect(body.kpi.time_to_hire_days).toBe(expected);
+  } finally {
+    await fixture.database.query('UPDATE applications SET applied_at=$2,exit_date=$3 WHERE id=$1', [
+      original.id,
+      original.applied_at,
+      original.exit_date,
+    ]);
   }
 });

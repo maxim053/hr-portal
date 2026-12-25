@@ -107,7 +107,7 @@ SELECT jsonb_build_object(
  'unfiltered_search_hired',(SELECT count(*)::int FROM hires_without_search),
  'unfiltered_search_passed',(SELECT count(*)::int FROM hires_without_search WHERE is_result='passed'),
  'unfiltered_plan_hired',(SELECT count(*)::int FROM hires_without_app_filters),
- 'time_to_hire_days',(SELECT avg(EXTRACT(EPOCH FROM ((exit_date::timestamp AT TIME ZONE 'UTC')-applied_at))/86400.0)::float8 FROM hires),
+ 'time_to_hire_days',(SELECT avg(GREATEST(0, exit_date - (applied_at AT TIME ZONE 'UTC')::date))::float8 FROM hires),
  'time_on_stage',COALESCE((SELECT jsonb_agg(t ORDER BY stage) FROM time_stages t),'[]'),
  'current_by_stage',COALESCE((SELECT jsonb_object_agg(stage,count) FROM current_stages),'{}'),
  'rejections',COALESCE((SELECT jsonb_agg(r ORDER BY rejection_side,rejection_reason_id) FROM rejected r),'[]'),
