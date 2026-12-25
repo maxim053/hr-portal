@@ -25,6 +25,7 @@ export function VacancyList() {
   const [page, setPage] = useState(1);
   const q = useQuery<Page<Vacancy>>('/vacancies?' + queryString({ ...filters, page, limit: 20 }));
   const departments = useQuery<Named[]>('/departments');
+  const people = useQuery<Named[]>(writable(user?.role) ? '/users' : null);
   function filter(k: string, v: string) {
     setFilters((f) => ({ ...f, [k]: v }));
     setPage(1);
@@ -121,12 +122,16 @@ export function VacancyList() {
                   </td>
                   <td>
                     <span title={v.hr_owner_id}>
-                      {v.hr_owner_id === user?.id ? user.name : 'HR #' + v.hr_owner_id.slice(0, 8)}
+                      {people.data?.find((p) => p.id === v.hr_owner_id)?.name ??
+                        (v.hr_owner_id === user?.id
+                          ? user.name
+                          : 'HR #' + v.hr_owner_id.slice(0, 8))}
                     </span>
                     <small title={v.hiring_manager_id}>
-                      {v.hiring_manager_id === user?.id
-                        ? user.name
-                        : 'Руководитель #' + v.hiring_manager_id.slice(0, 8)}
+                      {people.data?.find((p) => p.id === v.hiring_manager_id)?.name ??
+                        (v.hiring_manager_id === user?.id
+                          ? user.name
+                          : 'Руководитель #' + v.hiring_manager_id.slice(0, 8))}
                     </small>
                   </td>
                   <td>{v.positions_count}</td>

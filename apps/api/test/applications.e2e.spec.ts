@@ -492,11 +492,11 @@ it('serializes competing transitions/rejections and increments without lost upda
     (await events(a.id)).filter((e: { event_type: string }) => e.event_type === 'reject'),
   ).toHaveLength(1);
 });
-it('seed creates six histories and is idempotent without overwriting user changes', async () => {
+it('seed creates seven histories and is idempotent without overwriting user changes', async () => {
   await fixture.database.transaction(seedApplications);
   const [row] = await fixture.database.query('SELECT id FROM applications ORDER BY id');
   expect((await fixture.database.query('SELECT count(*)::int AS n FROM applications'))[0].n).toBe(
-    6,
+    7,
   );
   await fixture.database.query("UPDATE applications SET source_detail='Edited' WHERE id=$1", [
     row.id,
@@ -540,6 +540,6 @@ it('migration reverts and reapplies preserving vacancies, candidates and users',
   await fixture.database.runMigrations();
   await fixture.database.transaction(seedApplications);
   expect((await fixture.database.query('SELECT count(*)::int AS n FROM applications'))[0].n).toBe(
-    6,
+    7,
   );
 });

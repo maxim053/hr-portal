@@ -112,8 +112,8 @@ export async function seedVacancies(m: EntityManager) {
       [v.department],
     );
     const [inserted] = await m.query<{ id: string }[]>(
-      `INSERT INTO vacancies(id,title,department_id,hr_owner_id,hiring_manager_id,positions_count,status,closing_reason,actual_close_at)
-      VALUES($1,$2,$3,$4,$5,1,$6::vacancy_status,CASE WHEN $6::vacancy_status='closed' THEN $7 ELSE NULL END,CASE WHEN $6::vacancy_status='closed' THEN now() ELSE NULL END)
+      `INSERT INTO vacancies(id,title,department_id,hr_owner_id,hiring_manager_id,positions_count,status,closing_reason,actual_close_at,opened_at,created_at,status_changed_at)
+      VALUES($1,$2,$3,$4,$5,1,$6::vacancy_status,CASE WHEN $6::vacancy_status='closed' THEN $7 ELSE NULL END,CASE WHEN $6::vacancy_status='closed' THEN '2026-12-21T09:00:00Z'::timestamptz ELSE NULL END,'2026-12-01T00:00:00Z','2026-12-01T00:00:00Z',CASE WHEN $6::vacancy_status='closed' THEN '2026-12-21T09:00:00Z'::timestamptz ELSE '2026-12-01T00:00:00Z'::timestamptz END)
       ON CONFLICT(id) DO NOTHING RETURNING id`,
       [demoVacancyIds[index], v.title, department.id, hr.id, manager.id, v.status, v.reason],
     );
@@ -125,7 +125,7 @@ export async function seedVacancies(m: EntityManager) {
       [inserted.id, v.template],
     );
     await m.query(
-      'INSERT INTO vacancy_status_history(vacancy_id,from_status,to_status,reason,changed_by) VALUES($1,NULL,$2,$3,$4)',
+      `INSERT INTO vacancy_status_history(vacancy_id,from_status,to_status,reason,changed_by,changed_at) VALUES($1,NULL,$2,$3,$4,CASE WHEN $2::vacancy_status='closed' THEN '2026-12-21T09:00:00Z'::timestamptz ELSE '2026-12-01T00:00:00Z'::timestamptz END)`,
       [inserted.id, v.status, v.reason, hr.id],
     );
   }

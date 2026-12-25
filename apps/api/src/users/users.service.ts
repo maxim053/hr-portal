@@ -24,6 +24,14 @@ export function publicUser(user: User) {
 export class UsersService {
   constructor(private readonly dataSource: DataSource) {}
 
+  directory() {
+    return this.dataSource.getRepository(User).find({
+      select: { id: true, name: true, role: true, department_id: true },
+      where: { is_active: true },
+      order: { name: 'ASC', id: 'ASC' },
+    });
+  }
+
   findForLogin(email: string): Promise<User | null> {
     return this.dataSource
       .getRepository(User)

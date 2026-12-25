@@ -65,6 +65,28 @@ export const candidateSeeds = [
     salary: null,
     consent: false,
   },
+  {
+    full_name: 'Елена Демо',
+    email: 'demo.elena@example.test',
+    phone: '+7 (000) 000-00-06',
+    city: 'Москва',
+    work_format: WorkFormat.Office,
+    source: 'hh',
+    tags: ['Управление'],
+    salary: 120000,
+    consent: true,
+  },
+  {
+    full_name: 'Фёдор Демо',
+    email: 'demo.fedor@example.test',
+    phone: '+7 (000) 000-00-07',
+    city: 'Тула',
+    work_format: WorkFormat.Office,
+    source: 'avito',
+    tags: ['Управление'],
+    salary: 90000,
+    consent: true,
+  },
 ];
 
 export async function seedCandidates(manager: EntityManager): Promise<void> {

@@ -1,3 +1,4 @@
+import { seedDemoMetrics } from './seeds/demo-metrics.seed';
 import { seedApplications } from './seeds/applications.seed';
 import { seedVacancies } from './seeds/vacancies.seed';
 import { seedCandidates } from './seeds/candidates.seed';
@@ -73,9 +74,10 @@ async function seed(): Promise<void> {
       }
       await seedVacancies(manager);
       await seedApplications(manager);
+      await seedDemoMetrics(manager);
     });
     console.log(
-      'Seed complete: users, dictionaries and demo candidates, vacancies and applications exist; existing records were preserved.',
+      'Seed complete: users, dictionaries and demo candidates, vacancies, applications and December metrics exist; existing records were preserved.',
     );
   } finally {
     await dataSource.destroy();

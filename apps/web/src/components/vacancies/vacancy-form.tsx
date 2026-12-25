@@ -2,14 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../auth/auth-provider';
-import {
-  type Vacancy,
-  type Named,
-  useQuery,
-  useOptions,
-  errorText,
-  priorityNames,
-} from '../../lib/portal';
+import { type Vacancy, type Named, useQuery, errorText, priorityNames } from '../../lib/portal';
 import { Button, Card, ErrorState, Spinner } from '../ui';
 export function VacancyForm({
   vacancy,
@@ -23,7 +16,8 @@ export function VacancyForm({
   const { request, user } = useAuth();
   const router = useRouter();
   const departments = useQuery<Named[]>('/departments');
-  const known = useOptions<Vacancy>('/vacancies');
+  const people =
+    useQuery<{ id: string; name: string; role: string; department_id: string | null }[]>('/users');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -63,7 +57,7 @@ export function VacancyForm({
       setBusy(false);
     }
   }
-  if (departments.loading) return <Spinner />;
+  if (departments.loading || people.loading) return <Spinner />;
   return (
     <Card>
       <form onSubmit={submit}>
@@ -97,45 +91,52 @@ export function VacancyForm({
             />
           </label>
           <label>
-            Ответственный HR (ID)
-            <input
+            Ответственный HR
+            <select
               name="hr_owner_id"
-              list="hr-ids"
               required
-              defaultValue={vacancy?.hr_owner_id ?? user?.id}
-              pattern="[0-9a-fA-F-]{36}"
-            />
-            <datalist id="hr-ids">
-              {[...new Set([user?.id ?? '', ...known.data.map((v) => v.hr_owner_id)])]
-                .filter(Boolean)
-                .map((id) => (
-                  <option key={id} value={id}>
-                    {id === user?.id ? user.name : 'HR из существующей вакансии'}
+              defaultValue={vacancy?.hr_owner_id ?? (user?.role === 'hr' ? user.id : '')}
+            >
+              <option value="" disabled>
+                Выберите HR
+              </option>
+              {vacancy && !people.data?.some((p) => p.id === vacancy.hr_owner_id) && (
+                <option value={vacancy.hr_owner_id}>Текущий ответственный (недоступен)</option>
+              )}
+              {people.data
+                ?.filter((p) => ['admin', 'hr'].includes(p.role) || p.id === vacancy?.hr_owner_id)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
                   </option>
                 ))}
-            </datalist>
+            </select>
           </label>
           <label>
-            Руководитель (ID)
-            <input
+            Руководитель
+            <select
               name="hiring_manager_id"
-              list="manager-ids"
               required
-              defaultValue={vacancy?.hiring_manager_id}
-              pattern="[0-9a-fA-F-]{36}"
-            />
-            <datalist id="manager-ids">
-              {[...new Set(known.data.map((v) => v.hiring_manager_id))].map((id) => (
-                <option key={id} value={id}>
-                  Руководитель существующей вакансии
-                </option>
-              ))}
-            </datalist>
+              defaultValue={vacancy?.hiring_manager_id ?? ''}
+            >
+              <option value="" disabled>
+                Выберите руководителя
+              </option>
+              {vacancy && !people.data?.some((p) => p.id === vacancy.hiring_manager_id) && (
+                <option value={vacancy.hiring_manager_id}>Текущий руководитель (недоступен)</option>
+              )}
+              {people.data
+                ?.filter(
+                  (p) =>
+                    ['admin', 'manager'].includes(p.role) || p.id === vacancy?.hiring_manager_id,
+                )
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+            </select>
           </label>
-          <p className="muted span-2">
-            Выберите ID из подсказок существующих вакансий или введите известный ID сотрудника.
-            Именной список сотрудников пока недоступен.
-          </p>
           <label>
             Приоритет
             <select name="priority" defaultValue={vacancy?.priority ?? 'normal'}>
@@ -199,11 +200,13 @@ export function VacancyForm({
             ),
           )}
         </fieldset>
-        {(error || departments.error || known.error) && (
-          <ErrorState message={error || departments.error || known.error} />
+        {(error || departments.error || people.error) && (
+          <ErrorState
+            message={error || departments.error || people.error || 'Не удалось загрузить форму'}
+          />
         )}
         <div className="row-actions">
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || !!people.error || !!departments.error}>
             {busy ? 'Сохранение…' : vacancy ? 'Сохранить изменения' : 'Создать вакансию'}
           </Button>
           {onCancel && (

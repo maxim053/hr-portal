@@ -35,6 +35,7 @@ export function VacancyDetail({ id }: { id: string }) {
   const router = useRouter();
   const q = useQuery<Vacancy>('/vacancies/' + id);
   const departments = useQuery<Named[]>('/departments');
+  const people = useQuery<Named[]>(writable(user?.role) ? '/users' : null);
   const periods = useOptions<Period>('/reporting-periods');
   const [edit, setEdit] = useState(false);
   const [status, setStatus] = useState(false);
@@ -159,8 +160,16 @@ export function VacancyDetail({ id }: { id: string }) {
               ['Открыта', formatDate(v.opened_at)],
               ['Плановое закрытие', formatDate(v.planned_close_at)],
               ['Фактическое закрытие', formatDate(v.actual_close_at)],
-              ['Ответственный HR', v.hr_owner_id === user?.id ? user.name : v.hr_owner_id],
-              ['Руководитель', v.hiring_manager_id === user?.id ? user.name : v.hiring_manager_id],
+              [
+                'Ответственный HR',
+                people.data?.find((p) => p.id === v.hr_owner_id)?.name ??
+                  (v.hr_owner_id === user?.id ? user.name : v.hr_owner_id),
+              ],
+              [
+                'Руководитель',
+                people.data?.find((p) => p.id === v.hiring_manager_id)?.name ??
+                  (v.hiring_manager_id === user?.id ? user.name : v.hiring_manager_id),
+              ],
               ...(user?.role !== 'manager'
                 ? [['Зарплата', `${v.salary_min ?? '—'} – ${v.salary_max ?? '—'} ${v.currency}`]]
                 : []),

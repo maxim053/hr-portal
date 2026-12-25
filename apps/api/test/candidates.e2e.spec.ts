@@ -294,7 +294,7 @@ it('seed is idempotent including null email and preserves edited data', async ()
   const before = await fixture.database.query(
     'SELECT id, email, full_name FROM candidates ORDER BY full_name',
   );
-  expect(before).toHaveLength(5);
+  expect(before).toHaveLength(7);
   expect(before.filter((row: { email: string | null }) => row.email === null)).toHaveLength(1);
   await fixture.database.query(
     "UPDATE candidates SET city='Изменён', salary_expectation=42, consent_pd=false WHERE id=$1",
