@@ -64,16 +64,16 @@ async function get(path: string, role = 'hr') {
 it('fresh December demo has positive time-to-hire, costs, plan and all funnel stages', async () => {
   expect((await get('/vacancies')).body.total).toBe(3);
   expect((await get('/candidates')).body.total).toBe(7);
-  expect((await get('/applications')).body.total).toBe(7);
+  expect((await get('/applications')).body.total).toBe(8);
   const result = await get(`/analytics/overview?period_id=${period}`);
   expect(result.status).toBe(200);
   expect(result.body.views_total).toBe(35897);
   expect(result.body.kpi.time_to_hire_days).toBeCloseTo(8.63, 2);
-  expect(result.body.kpi.plan_completion_percent).toBeCloseTo(2.44, 2);
-  expect(result.body.cost.direct_cost).toBe(488238);
-  expect(result.body.cost.successful_hire_cost).toBe(488238);
+  expect(result.body.kpi.plan_completion_percent).toBe(75);
+  expect(result.body.cost.direct_cost).toBe(30000);
+  expect(result.body.cost.successful_hire_cost).toBe(45000);
   expect(result.body.funnel.map((s: { reached: number }) => s.reached)).toEqual([
-    35897, 7, 3, 2, 2, 1,
+    35897, 8, 5, 4, 3, 3,
   ]);
   expect(result.body.rejections.counters.no_show).toBe(1);
   const invalid = await fixture.database.query(`SELECT id FROM applications WHERE
@@ -82,14 +82,40 @@ it('fresh December demo has positive time-to-hire, costs, plan and all funnel st
   const active = await fixture.database.query(
     `SELECT s.code,a.no_show_count FROM applications a JOIN vacancy_stages s ON s.id=a.current_stage_id WHERE a.status='active'`,
   );
+  expect(active).toHaveLength(2);
   expect(
     active.filter(
       (a: { code: string; no_show_count: number }) =>
-        a.code === 'response' && a.no_show_count === 0,
+        a.code === 'first_interview' && a.no_show_count === 1,
     ),
-  ).toHaveLength(2);
-  expect(active.filter((a: { code: string }) => a.code === 'first_interview')).toHaveLength(1);
-  expect(active.filter((a: { code: string }) => a.code === 'offer')).toHaveLength(1);
+  ).toHaveLength(1);
+  expect(active.filter((a: { code: string }) => a.code === 'test_task')).toHaveLength(1);
+  expect(result.body.kpi.hired).toBe(3);
+  expect(result.body.kpi.time_to_hire_days).toBeGreaterThan(0);
+  expect(result.body.kpi.is_result_passed_percent).toBeCloseTo(66.67, 2);
+  expect(result.body.cost.passed_hires).toBe(2);
+  expect(result.body.cost.direct_cost).not.toBe(result.body.cost.successful_hire_cost);
+  expect(
+    result.body.plan.items.reduce((sum: number, row: { planned: number }) => sum + row.planned, 0),
+  ).toBe(4);
+  const results = await fixture.database.query(
+    "SELECT is_result FROM applications WHERE status='hired'",
+  );
+  expect(results.map((r: { is_result: string }) => r.is_result).sort()).toEqual([
+    'failed',
+    'passed',
+    'passed',
+  ]);
+  const rejected = await fixture.database.query(
+    "SELECT rejection_side,rejection_reason_id FROM applications WHERE status='rejected'",
+  );
+  expect(rejected).toHaveLength(3);
+  expect(
+    rejected.every(
+      (r: { rejection_side: string; rejection_reason_id: string }) =>
+        r.rejection_side === 'company' && r.rejection_reason_id,
+    ),
+  ).toBe(true);
 });
 it('users directory allows admin/hr, denies other roles and returns only safe fields', async () => {
   for (const role of ['admin', 'hr']) {

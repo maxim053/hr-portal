@@ -17,7 +17,7 @@ export async function seedDemoMetrics(m: EntityManager) {
     await m.query(
       `INSERT INTO hiring_plan(vacancy_id,period_id,planned_positions,updated_by)
       VALUES($1,$2,$3,$4) ON CONFLICT(vacancy_id,period_id) DO NOTHING`,
-      [vacancy, period.id, [10, 20, 11][i], hr.id],
+      [vacancy, period.id, [2, 1, 1][i], hr.id],
     );
     await m.query(
       `INSERT INTO vacancy_view_stats(vacancy_id,period_id,source_id,views,imported_from)
@@ -35,7 +35,7 @@ export async function seedDemoMetrics(m: EntityManager) {
         period.id,
         source.id,
         category,
-        [168694, 319544][i],
+        [36000, 54000][i],
         hr.id,
       ],
     );

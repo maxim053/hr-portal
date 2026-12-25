@@ -4,7 +4,7 @@ import { updateApplication } from '../../applications/application-access';
 import { demoVacancyIds } from './vacancies.seed';
 import { candidateSeeds } from './candidates.seed';
 export const demoApplicationIds = Array.from(
-  { length: 7 },
+  { length: 8 },
   (_, i) => `a6e00000-0000-4000-8000-00000000000${i + 1}`,
 );
 
@@ -25,7 +25,7 @@ export async function seedApplications(m: EntityManager) {
     );
     if (!vacancy || vacancy.status === 'closed')
       throw new Error('Seed applications: демо-вакансия отсутствует или закрыта.');
-    const demo = candidateSeeds[index];
+    const demo = candidateSeeds[index % candidateSeeds.length];
     const [candidate] = await m.query<{ id: string; source_id: string | null }[]>(
       'SELECT id,source_id FROM candidates WHERE full_name=$1 AND lower(email) IS NOT DISTINCT FROM $2 ORDER BY created_at,id LIMIT 1',
       [demo.full_name, demo.email],
@@ -34,8 +34,13 @@ export async function seedApplications(m: EntityManager) {
       'SELECT id,code FROM vacancy_stages WHERE vacancy_id=$1 AND is_active ORDER BY "order"',
       [vacancyId],
     );
-    const targetCode =
-      index === 1 ? 'offer' : index === 3 ? 'first_interview' : index === 4 ? 'offer' : 'response';
+    const targetCode = [1, 4, 5].includes(index)
+      ? 'offer'
+      : index === 2
+        ? 'first_interview'
+        : index === 3
+          ? 'test_task'
+          : 'response';
     const target = stages.findIndex((s) => s.code === targetCode);
     if (!candidate || target < 0)
       throw new Error('Seed applications: не найден кандидат или нужный этап демо-вакансии.');
@@ -77,7 +82,7 @@ export async function seedApplications(m: EntityManager) {
       enteredAt = time;
     }
     await updateApplication(m, id, { current_stage_id: stages[target].id, updated_at: enteredAt });
-    if (index === 0) {
+    if ([0, 6, 7].includes(index)) {
       const [reason] = await m.query<{ id: string }[]>(
         "SELECT id FROM reject_reasons WHERE side='company' ORDER BY sort_order,code LIMIT 1",
       );
@@ -95,15 +100,15 @@ export async function seedApplications(m: EntityManager) {
         rejection_comment: 'Демо: требования не совпали',
         updated_at: at(3),
       });
-    } else if (index === 1 || index === 4) {
+    } else if ([1, 4, 5].includes(index)) {
       const offer = stages.find((s) => s.code === 'offer')!;
       await event('offer', at(7), offer.id, offer.id);
       await updateApplication(m, id, {
         offer_sent_at: at(7),
-        offer_decision: index === 1 ? 'accepted' : 'pending',
+        offer_decision: 'accepted',
         updated_at: at(7),
       });
-      if (index === 1) {
+      {
         const hiredStage = stages.find((s) => s.code === 'start_work');
         if (!hiredStage) throw new Error('Seed applications: отсутствует этап выхода.');
         await event('hire', '2026-12-10T00:00:00.000Z', stages[target].id, hiredStage.id, {
@@ -116,16 +121,16 @@ export async function seedApplications(m: EntityManager) {
           status: 'hired',
           exit_date: '2026-12-10',
           closed_at: '2026-12-10T00:00:00Z',
-          is_result: 'passed',
+          is_result: index === 5 ? 'failed' : 'passed',
           is_completed_at: '2026-12-20',
           updated_at: at(20),
         });
       }
     } else if (index === 2) {
-      await event('no_show', at(3), stages[0].id, stages[0].id, {
+      await event('no_show', at(4), stages[target].id, stages[target].id, {
         comment: 'Демо: не пришёл на встречу',
       });
-      await updateApplication(m, id, { no_show_count: 1, updated_at: at(3) });
+      await updateApplication(m, id, { no_show_count: 1, updated_at: at(4) });
     }
   }
 }
