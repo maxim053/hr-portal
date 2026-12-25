@@ -40,6 +40,7 @@ export class IntegrationsService {
     const runner = this.db.createQueryRunner();
     await runner.connect();
     let locked = false;
+    const created_items: { candidate_id: string; application_id: string; full_name: string }[] = [];
     try {
       const [lock] = await runner.query('SELECT pg_try_advisory_lock(hashtext($1)) AS locked', [
         `integration:${channel}`,
@@ -93,6 +94,15 @@ export class IntegrationsService {
             this.receive(m, channel, application, resume, actor),
           );
           summary[result]++;
+          if (result === 'created') {
+            const items = await this.db.query(
+              `SELECT a.id AS application_id,c.id AS candidate_id,c.full_name
+              FROM integration_items i JOIN applications a ON a.id=i.local_id JOIN candidates c ON c.id=a.candidate_id
+              WHERE i.channel=$1 AND i.kind='application' AND i.external_id=$2`,
+              [channel, application.id],
+            );
+            created_items.push(...items);
+          }
         } catch {
           summary.errors++;
           this.logger.warn(`${channel}: application could not be imported`);
@@ -122,7 +132,7 @@ export class IntegrationsService {
         await runner.query('SELECT pg_advisory_unlock(hashtext($1))', [`integration:${channel}`]);
       await runner.release();
     }
-    return this.status(channel);
+    return { ...(await this.status(channel)), created_items };
   }
   private async receive(
     m: EntityManager,

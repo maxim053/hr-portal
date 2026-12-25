@@ -101,7 +101,9 @@ export function Dashboard() {
               <span className="kpi-icon" aria-hidden>
                 ↗
               </span>
-              <div className="kpi-number">{number(recent)}</div>
+              <Link href="/funnel?view=list&status=active" className="kpi-number">
+                {number(recent)}
+              </Link>
               <p className="muted">Новые активные отклики за 7 дней</p>
               {(applications.data?.total ?? 0) > 100 && (
                 <small>Среди последних 100 активных откликов</small>

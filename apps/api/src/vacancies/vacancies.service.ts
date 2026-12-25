@@ -96,7 +96,7 @@ export class VacanciesService {
   }
   private async vacancy(m: EntityManager, id: string, actor: Actor, lock = false) {
     const [row] = await m.query<Vacancy[]>(
-      `SELECT * FROM vacancies WHERE id=$1${lock ? ' FOR UPDATE' : ''}`,
+      `SELECT v.*,(SELECT name FROM users WHERE id=v.hr_owner_id) AS hr_owner_name,(SELECT name FROM users WHERE id=v.hiring_manager_id) AS hiring_manager_name FROM vacancies v WHERE v.id=$1${lock ? ' FOR UPDATE' : ''}`,
       [id],
     );
     if (!row) throw new NotFoundException('Вакансия не найдена.');
@@ -127,12 +127,18 @@ export class VacanciesService {
       where('department_id=?', actor.department_id);
     }
     if (q.search) where('title ILIKE ?', `%${q.search.replace(/[\\%_]/g, '\\$&')}%`);
-    for (const key of ['status', 'department_id', 'priority'] as const)
+    for (const key of [
+      'status',
+      'department_id',
+      'priority',
+      'hr_owner_id',
+      'hiring_manager_id',
+    ] as const)
       if (q[key]) where(`${key}=?`, q[key]);
     const clause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     // One statement keeps total and items in the same PostgreSQL snapshot.
     const [result] = await this.db.query<{ items: Vacancy[]; total: number }[]>(
-      `WITH filtered AS (SELECT * FROM vacancies ${clause}) SELECT
+      `WITH filtered AS (SELECT v.*,(SELECT name FROM users WHERE id=v.hr_owner_id) AS hr_owner_name,(SELECT name FROM users WHERE id=v.hiring_manager_id) AS hiring_manager_name FROM vacancies v ${clause}) SELECT
       (SELECT count(*)::int FROM filtered) AS total,
       COALESCE((SELECT jsonb_agg(page_rows) FROM (SELECT * FROM filtered ORDER BY created_at DESC,id LIMIT $${params.length + 1} OFFSET $${params.length + 2}) page_rows),'[]'::jsonb) AS items`,
       [...params, q.limit, (q.page - 1) * q.limit],
@@ -177,6 +183,18 @@ export class VacanciesService {
     )
       throw new BadRequestException('salary_min должен быть не больше salary_max.');
   }
+  private async syncPlan(m: EntityManager, id: string, actor: Actor) {
+    await m.query(
+      `INSERT INTO hiring_plan(vacancy_id,period_id,planned_positions,updated_by)
+      SELECT v.id,p.id,v.positions_count,$2 FROM vacancies v CROSS JOIN LATERAL
+      (SELECT id FROM reporting_periods WHERE is_active ORDER BY
+        (start_date<=CURRENT_DATE AND end_date>CURRENT_DATE) DESC,
+        CASE type WHEN 'month' THEN 0 WHEN 'custom_4week' THEN 1 WHEN 'quarter' THEN 2 ELSE 3 END,start_date,id LIMIT 1) p
+      WHERE v.id=$1 ON CONFLICT(vacancy_id,period_id) DO UPDATE SET
+        planned_positions=EXCLUDED.planned_positions,updated_by=EXCLUDED.updated_by,updated_at=now()`,
+      [id, actor.id],
+    );
+  }
   async create(dto: VacancyDto, actor: Actor) {
     return this.write(async (m) => {
       const fields = pick(dto, editable);
@@ -199,6 +217,7 @@ export class VacanciesService {
         reason: dto.opening_reason,
         changed_by: actor.id,
       });
+      await this.syncPlan(m, row.id, actor);
       return this.get(row.id, actor, m);
     });
   }
@@ -208,6 +227,7 @@ export class VacanciesService {
       const fields = pick(dto, editable);
       await this.validateRefs(m, { ...old, ...fields });
       await updateRow(m, 'vacancies', id, { ...fields, updated_at: new Date() });
+      if (dto.positions_count !== undefined) await this.syncPlan(m, id, actor);
       return this.get(id, actor, m);
     });
   }
@@ -224,6 +244,7 @@ export class VacanciesService {
     return this.write(async (m) => {
       const old = await this.vacancy(m, id, actor, true);
       const row = await this.clone(m, old);
+      await this.syncPlan(m, row.id, actor);
       return this.get(row.id, actor, m);
     });
   }
@@ -241,6 +262,7 @@ export class VacanciesService {
           is_reopen: true,
           reopened_from_vacancy_id: id,
         });
+        await this.syncPlan(m, row.id, actor);
         target = row.id;
         from = null;
       } else {

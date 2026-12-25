@@ -17,22 +17,69 @@ interface AuthContextValue {
   request: <T>(path: string, options?: Omit<RequestOptions, 'token'>) => Promise<T>;
 }
 
+const TOKEN_KEY = 'hr-portal.access-token';
+const expiry = (token: string): number => {
+  const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+  if (!Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now())
+    throw new Error('Session expired');
+  return payload.exp * 1000;
+};
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(false);
+  const [restoreError, setRestoreError] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
 
   const clearSession = useCallback(() => {
+    sessionStorage.removeItem(TOKEN_KEY);
     setSession(null);
     router.replace('/login');
   }, [router]);
 
   useEffect(() => {
+    let cancelled = false;
+    async function restore() {
+      const token = sessionStorage.getItem(TOKEN_KEY);
+      if (!token) {
+        setReady(true);
+        return;
+      }
+      let expiresAt: number;
+      try {
+        expiresAt = expiry(token);
+      } catch {
+        clearSession();
+        setReady(true);
+        return;
+      }
+      try {
+        const user = await api<User>('/auth/me', { token });
+        if (!cancelled) {
+          setSession({ accessToken: token, user, expiresAt });
+          setReady(true);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 401) {
+          clearSession();
+          setReady(true);
+        } else setRestoreError(true);
+      }
+    }
+    void restore();
+    return () => {
+      cancelled = true;
+    };
+  }, [clearSession]);
+
+  useEffect(() => {
+    if (!ready) return;
     if (!session && pathname !== '/login') router.replace('/login');
     if (session && pathname === '/login') router.replace('/');
-  }, [session, pathname, router]);
+  }, [session, pathname, router, ready]);
 
   useEffect(() => {
     if (!session) return;
@@ -75,12 +122,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: { email, password },
     });
     const user = await api<User>('/auth/me', { token: result.accessToken });
-    const payload: { exp: number } = JSON.parse(
-      atob(result.accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')),
-    );
-    if (!Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now())
-      throw new Error('Session expired');
-    setSession({ accessToken: result.accessToken, user, expiresAt: payload.exp * 1000 });
+    const expiresAt = expiry(result.accessToken);
+    sessionStorage.setItem(TOKEN_KEY, result.accessToken);
+    setSession({ accessToken: result.accessToken, user, expiresAt });
     router.replace('/');
   };
 
@@ -98,7 +142,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ user: session?.user ?? null, login, logout, request }}>
-      {children}
+      {!ready ? (
+        <main>
+          <p>
+            {restoreError
+              ? 'Не удалось восстановить сессию. Проверьте соединение с API.'
+              : 'Восстанавливаем сессию…'}
+          </p>
+          {restoreError && <button onClick={() => window.location.reload()}>Повторить</button>}
+        </main>
+      ) : (
+        children
+      )}
     </AuthContext.Provider>
   );
 }

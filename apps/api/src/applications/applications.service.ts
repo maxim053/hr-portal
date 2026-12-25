@@ -27,6 +27,7 @@ import {
 } from './applications.dto';
 interface Stage {
   id: string;
+  name: string;
   order: number;
   is_optional: boolean;
   is_active: boolean;
@@ -135,7 +136,7 @@ export class ApplicationsService {
   private async duration(m: EntityManager, row: ApplicationRow, at: string): Promise<number> {
     const [entry] = await m.query<{ duration: number }[]>(
       `SELECT GREATEST(0,FLOOR(EXTRACT(EPOCH FROM ($3::timestamptz-occurred_at))))::int AS duration
-      FROM stage_events WHERE application_id=$1 AND to_stage_id=$2 AND event_type IN ('enter','transition','skip','revert','hire')
+      FROM stage_events WHERE application_id=$1 AND to_stage_id=$2 AND event_type IN ('enter','transition','skip','revert','hire','offer') AND (event_type<>'offer' OR from_stage_id IS DISTINCT FROM to_stage_id)
       ORDER BY occurred_at DESC,id DESC LIMIT 1`,
       [row.id, row.current_stage_id, at],
     );
@@ -197,7 +198,9 @@ export class ApplicationsService {
           (s) => s.is_active && s.order > current.order && s.order < target.order,
         );
         if (skipped.some((s) => !s.is_optional))
-          throw new BadRequestException('Нельзя пропустить обязательный этап.');
+          throw new BadRequestException(
+            `Следующий доступный этап: ${stages.find((s) => s.is_active && s.order > current.order)?.name}. Обязательные этапы нельзя пропускать.`,
+          );
         if (skipped.length) type = 'skip';
       }
       const duration = await this.duration(m, row, at);
@@ -259,8 +262,22 @@ export class ApplicationsService {
         offer_decision: decision,
         offer_declined_reason: reason,
       };
-      await this.event(m, row, 'offer', actor, at, { meta: JSON.stringify(fields) });
-      return updateApplication(m, id, { ...fields, updated_at: at });
+      const stages = await m.query<Stage[]>(
+        'SELECT * FROM vacancy_stages WHERE vacancy_id=$1 ORDER BY "order"',
+        [row.vacancy_id],
+      );
+      const current = stages.find((s) => s.id === row.current_stage_id);
+      const offer = stages.find((s) => s.is_active && s.maps_to_analytic_stage === 'OFFERS');
+      if (!current || !offer)
+        throw new BadRequestException('У вакансии нет активного этапа оффера.');
+      const moves = current.order < offer.order;
+      const target = moves ? offer.id : row.current_stage_id;
+      await this.event(m, row, 'offer', actor, at, {
+        to_stage_id: target,
+        duration_on_prev_stage_seconds: moves ? await this.duration(m, row, at) : null,
+        meta: JSON.stringify(fields),
+      });
+      return updateApplication(m, id, { ...fields, current_stage_id: target, updated_at: at });
     });
   }
   hire(id: string, dto: HireDto, actor: Actor) {
@@ -300,7 +317,12 @@ export class ApplicationsService {
     const row = await this.get(id, actor);
     const records = await this.db.query<{ entry: unknown }[]>(
       `SELECT entry FROM (
-      SELECT occurred_at,id,'event' AS kind,to_jsonb(e)||jsonb_build_object('kind','event') AS entry FROM stage_events e WHERE application_id=$1
+      SELECT e.occurred_at,e.id,'event' AS kind,to_jsonb(e)||jsonb_build_object(
+        'kind','event','reason_name',r.name,'rejection_side',CASE WHEN e.event_type='reject' THEN a.rejection_side END,
+        'offer_decision',CASE WHEN e.event_type='offer' THEN COALESCE(e.meta->>'offer_decision',a.offer_decision::text) END,
+        'offer_declined_reason',CASE WHEN e.event_type='offer' THEN CASE WHEN e.meta ? 'offer_declined_reason' THEN e.meta->>'offer_declined_reason' ELSE a.offer_declined_reason END END,
+        'exit_date',CASE WHEN e.event_type='hire' THEN COALESCE(e.meta->>'exit_date',a.exit_date::text) END) AS entry
+      FROM stage_events e JOIN applications a ON a.id=e.application_id LEFT JOIN reject_reasons r ON r.id=e.reason_id WHERE application_id=$1
       UNION ALL
       SELECT created_at AS occurred_at,id,'comment' AS kind,to_jsonb(c)||jsonb_build_object('kind','comment','occurred_at',created_at) AS entry
       FROM comments c WHERE (entity_type='application' AND entity_id=$1) OR (entity_type='candidate' AND entity_id=$2)

@@ -26,7 +26,15 @@ export function Activity({
       <div className="timeline">
         {q.data?.map((e) => (
           <div className="timeline-item" key={e.kind + e.id}>
-            <strong>{eventNames[e.event_type ?? 'comment'] ?? e.event_type}</strong>
+            <strong>
+              {e.event_type === 'reject'
+                ? `Отказ (${e.rejection_side === 'company' ? 'со стороны компании' : 'со стороны кандидата'}): ${e.reason_name ?? 'Причина не указана'}`
+                : e.event_type === 'offer'
+                  ? `Оффер ${e.offer_decision === 'accepted' ? 'принят' : e.offer_decision === 'declined' ? 'отклонён' : 'отправлен'}${e.offer_declined_reason ? ': ' + e.offer_declined_reason : ''}`
+                  : e.event_type === 'hire'
+                    ? `Выход: ${formatDate(e.exit_date)}`
+                    : (eventNames[e.event_type ?? 'comment'] ?? e.event_type)}
+            </strong>
             <small> · {new Date(e.occurred_at).toLocaleString('ru-RU')}</small>
             {e.to_stage_id && (
               <p className="muted">

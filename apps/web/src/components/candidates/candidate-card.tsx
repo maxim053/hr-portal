@@ -200,7 +200,13 @@ export function CandidateCard({ id }: { id: string }) {
           {writable && !candidate.is_anonymized && (
             <ResumeUpload id={id} onSaved={() => setRevision((v) => v + 1)} />
           )}
-          <CandidateApplications key={revision} id={id} anonymized={candidate.is_anonymized} />
+          <CandidateApplications
+            key={revision}
+            id={id}
+            anonymized={candidate.is_anonymized}
+            sourceId={candidate.source_id}
+            sourceDetail={candidate.source_detail}
+          />
           {confirm && (
             <ConfirmDialog
               title="Обезличить кандидата?"

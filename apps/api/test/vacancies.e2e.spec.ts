@@ -84,7 +84,10 @@ it('creates inbound stages, initial history, edits fields and validates salary a
     to_status: 'open',
     changed_by: users.hr,
   });
-  expect(v.hiring_plan).toEqual([]);
+  expect(v.hiring_plan).toHaveLength(1);
+  expect(v.hiring_plan[0].planned_positions).toBe(2);
+  expect(v.hr_owner_name).toBe('hr');
+  expect(v.hiring_manager_name).toBe('manager');
   expect((await call(`/vacancies/${v.id}`)).body).toMatchObject({
     id: v.id,
     title: 'Тестовая вакансия',
@@ -133,7 +136,7 @@ it('records open → active_search → closed; requires reasons and reopens into
   expect(reopened.body.stages).toHaveLength(12);
   expect((await call(`/vacancies/${v.id}`)).body.status).toBe('closed');
 });
-it('copies fields and edited stages into open vacancy without history or plans', async () => {
+it('copies fields and stages into open vacancy with its own automatic plan', async () => {
   const { body: v } = await create({ template_code: 'cold' });
   await call(`/vacancies/${v.id}/status`, 'POST', { status: 'paused', reason: 'Бюджет' });
   const result = await call(`/vacancies/${v.id}/copy`, 'POST');
@@ -144,7 +147,7 @@ it('copies fields and edited stages into open vacancy without history or plans',
     is_reopen: false,
     reopened_from_vacancy_id: null,
     status_history: [],
-    hiring_plan: [],
+    hiring_plan: [expect.objectContaining({ planned_positions: 2 })],
   });
   expect(result.body.id).not.toBe(v.id);
   expect(result.body.stages).toHaveLength(13);
@@ -308,14 +311,31 @@ it('seeds idempotently and preserves modified vacancies, stages, templates and m
     )[0].department_id,
   ).toBe(warehouse);
 });
+it('positions_count synchronizes the current plan; analytics receives plan 2', async () => {
+  const { body: v } = await create();
+  expect(v.hiring_plan[0].planned_positions).toBe(2);
+  const overview = await call(
+    `/analytics/overview?period_id=${v.hiring_plan[0].period_id}&vacancy_id=${v.id}`,
+  );
+  expect(overview.body.plan.planned_total).toBe(2);
+  await call(`/vacancies/${v.id}`, 'PATCH', { positions_count: 4 });
+  const updated = await call(`/vacancies/${v.id}`);
+  expect(updated.body.hiring_plan).toHaveLength(1);
+  expect(updated.body.hiring_plan[0].planned_positions).toBe(4);
+});
+
 it('migration creates planning/expenses/stats constraints and reverts without losing previous tables', async () => {
   const { body: v } = await create();
   const [period] = await fixture.database.query('SELECT id FROM reporting_periods LIMIT 1');
   await fixture.database.query(
-    'INSERT INTO hiring_plan(vacancy_id,period_id,planned_positions,updated_by) VALUES($1,$2,2,$3)',
+    'INSERT INTO hiring_plan(vacancy_id,period_id,planned_positions,updated_by) VALUES($1,$2,2,$3) ON CONFLICT(vacancy_id,period_id) DO UPDATE SET planned_positions=EXCLUDED.planned_positions',
     [v.id, period.id, users.hr],
   );
-  expect((await call(`/vacancies/${v.id}`)).body.hiring_plan).toHaveLength(1);
+  expect((await call(`/vacancies/${v.id}`)).body.hiring_plan).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ period_id: period.id, planned_positions: 2 }),
+    ]),
+  );
   await expect(
     fixture.database.query(
       "INSERT INTO expenses(period_id,category,amount,created_by) VALUES($1,'other',-1,$2)",

@@ -275,6 +275,12 @@ it('HH mock supplies 2 vacancies/3 applications and sync creates mapped applicat
   const first = await request('/integrations/hh/sync', 'POST', {});
   expect(first.status).toBe(200);
   expect(first.body).toMatchObject({ status: 'success', mode: 'mock', summary: { created: 3 } });
+  expect(first.body.created_items).toHaveLength(3);
+  expect(first.body.created_items[0]).toMatchObject({
+    candidate_id: expect.any(String),
+    application_id: expect.any(String),
+    full_name: expect.any(String),
+  });
   const second = await request('/integrations/hh/sync', 'POST', {});
   expect(second.body.summary).toMatchObject({ created: 0, skipped: 3 });
   expect((await request('/integrations/hh/status')).body.last_success_at).toBeTruthy();
@@ -380,4 +386,17 @@ it('intake migration reverts/reapplies and existing demo seed still works', asyn
   expect(
     (await fixture.database.query('SELECT count(*)::int AS n FROM integration_configs'))[0].n,
   ).toBe(2);
+});
+
+it('downloadable CSV templates import valid example rows', async () => {
+  for (const kind of ['candidates', 'view-stats', 'expenses', 'hiring-plan']) {
+    const csv = readFileSync(
+      new URL(`../../web/public/templates/${kind}.csv`, import.meta.url),
+      'utf8',
+    );
+    const result = await upload('/import/' + kind, csv, kind + '.csv');
+    expect(result.status).toBe(201);
+    expect(result.body.errors).toEqual([]);
+    expect(result.body.created + result.body.skipped).toBe(1);
+  }
 });

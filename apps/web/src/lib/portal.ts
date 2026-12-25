@@ -33,6 +33,8 @@ export interface Vacancy {
   title: string;
   department_id: string;
   hr_owner_id: string;
+  hr_owner_name?: string;
+  hiring_manager_name?: string;
   hiring_manager_id: string;
   positions_count: number;
   priority: string;
@@ -81,6 +83,12 @@ export interface TimelineEntry {
   occurred_at: string;
   comment?: string | null;
   text?: string;
+  reason_name?: string | null;
+  rejection_side?: string | null;
+  offer_decision?: string | null;
+  offer_declined_reason?: string | null;
+  exit_date?: string | null;
+  meta?: Record<string, unknown>;
   duration_on_prev_stage_seconds?: number | null;
 }
 export const statusNames: Record<string, string> = {
@@ -199,3 +207,8 @@ export function saveBlob(blob: Blob, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export const applicationStatus = (a: Application) =>
+  a.status === 'hired' && a.exit_date && a.exit_date > new Date().toISOString().slice(0, 10)
+    ? 'Запланирован выход'
+    : statusNames[a.status];

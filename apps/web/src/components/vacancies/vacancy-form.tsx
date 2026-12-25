@@ -17,7 +17,9 @@ export function VacancyForm({
   const router = useRouter();
   const departments = useQuery<Named[]>('/departments');
   const people =
-    useQuery<{ id: string; name: string; role: string; department_id: string | null }[]>('/users');
+    useQuery<
+      { id: string; name: string; role: string; is_active: boolean; department_id: string | null }[]
+    >('/users');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -104,7 +106,11 @@ export function VacancyForm({
                 <option value={vacancy.hr_owner_id}>Текущий ответственный (недоступен)</option>
               )}
               {people.data
-                ?.filter((p) => ['admin', 'hr'].includes(p.role) || p.id === vacancy?.hr_owner_id)
+                ?.filter(
+                  (p) =>
+                    (p.is_active && ['admin', 'hr'].includes(p.role)) ||
+                    p.id === vacancy?.hr_owner_id,
+                )
                 .map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -128,7 +134,8 @@ export function VacancyForm({
               {people.data
                 ?.filter(
                   (p) =>
-                    ['admin', 'manager'].includes(p.role) || p.id === vacancy?.hiring_manager_id,
+                    (p.is_active && ['admin', 'manager'].includes(p.role)) ||
+                    p.id === vacancy?.hiring_manager_id,
                 )
                 .map((p) => (
                   <option key={p.id} value={p.id}>
@@ -151,7 +158,7 @@ export function VacancyForm({
             <label>
               Шаблон воронки
               <select name="template_code">
-                <option value="inbound">Входящий подбор</option>
+                <option value="inbound">Входящие отклики</option>
                 <option value="cold">Холодный поиск</option>
               </select>
             </label>

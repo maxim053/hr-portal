@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../../auth/auth-provider';
 import { Access } from '../../components/layout/app-shell';
@@ -13,8 +14,27 @@ interface Integration {
   last_success_at: string | null;
   last_error: string | null;
   summary: Record<string, string | number>;
+  created_items?: { candidate_id: string; application_id: string; full_name: string }[];
   note?: string;
 }
+const statuses: Record<string, string> = {
+  success: 'Успешно',
+  partial: 'Завершено с ошибками',
+  error: 'Ошибка',
+  running: 'Выполняется',
+  idle: 'Ещё не запускалась',
+  pending: 'Ожидает подключения API',
+  pending_mapping: 'Нужно сопоставить вакансии',
+};
+const summaryNames: Record<string, string> = {
+  created: 'Создано откликов',
+  skipped: 'Пропущено',
+  errors: 'Ошибок',
+  unmapped: 'Без сопоставления',
+  vacancies: 'Вакансий',
+  applications: 'Откликов',
+  message: 'Сообщение',
+};
 const formats = {
   candidates: {
     title: 'Кандидаты',
@@ -53,7 +73,11 @@ function ImportForm({ kind }: { kind: keyof typeof formats }) {
     const body = new FormData(e.currentTarget);
     const file = body.get('file');
     if (!(file instanceof File) || !file.size || file.size > 10 * 1024 * 1024) {
-      setError('Выберите непустой CSV до 10 МБ.');
+      setError(
+        file instanceof File && file.size > 10 * 1024 * 1024
+          ? 'Максимальный размер — 10 МБ.'
+          : 'Файл не выбран/пуст.',
+      );
       return;
     }
     setBusy(true);
@@ -70,6 +94,12 @@ function ImportForm({ kind }: { kind: keyof typeof formats }) {
   return (
     <Card>
       <h2>{format.title}</h2>
+      <a href={`/templates/${kind}.csv`} download>
+        Скачать шаблон CSV
+      </a>
+      <p className="muted">
+        Пример использует демо-вакансию и декабрь 2026. Перед импортом замените данные на свои.
+      </p>
       <details>
         <summary>Формат CSV</summary>
         <pre className="file-preview">{format.header}</pre>
@@ -78,7 +108,7 @@ function ImportForm({ kind }: { kind: keyof typeof formats }) {
       <form onSubmit={submit}>
         <label>
           CSV-файл
-          <input name="file" type="file" accept=".csv,text/csv" required disabled={busy} />
+          <input name="file" type="file" accept=".csv,text/csv" disabled={busy} />
         </label>
         <div>
           <Button type="submit" variant="secondary" disabled={busy}>
@@ -157,7 +187,11 @@ function Integrations() {
                   <strong>{i.channel === 'hh' ? 'HeadHunter' : 'Avito'}</strong>
                 </td>
                 <td>
-                  <Badge>{i.mode}</Badge>
+                  <Badge>
+                    {{ mock: 'Демо-режим', real: 'Подключено API', pending: 'Ожидает API' }[
+                      i.mode
+                    ] ?? i.mode}
+                  </Badge>
                 </td>
                 <td>
                   <Badge
@@ -169,12 +203,18 @@ function Integrations() {
                           : 'neutral'
                     }
                   >
-                    {i.status}
+                    {statuses[i.status] ?? i.status}
                   </Badge>
                 </td>
                 <td>{formatDate(i.finished_at ?? i.started_at)}</td>
                 <td>{formatDate(i.last_success_at)}</td>
-                <td>{i.last_error ?? i.note ?? '—'}</td>
+                <td>
+                  {i.last_error
+                    ? 'Не удалось синхронизировать канал. Проверьте подключение.'
+                    : i.note
+                      ? 'Ожидается API; используйте CSV'
+                      : '—'}
+                </td>
                 <td>
                   <Button
                     variant="secondary"
@@ -191,16 +231,23 @@ function Integrations() {
         {result && (
           <div role="status" className="notice">
             <strong>
-              Синхронизация {result.channel}: {result.status}
+              Синхронизация {result.channel}: {statuses[result.status] ?? result.status}
             </strong>
             <dl>
               {Object.entries(result.summary).map(([k, v]) => (
                 <div key={k}>
-                  <dt>{k}</dt>
+                  <dt>{summaryNames[k] ?? k}</dt>
                   <dd>{v}</dd>
                 </div>
               ))}
             </dl>
+            {result.created_items?.map((item) => (
+              <p key={item.application_id}>
+                <Link href={'/candidates/' + item.candidate_id}>
+                  {item.full_name} — карточка и история отклика
+                </Link>
+              </p>
+            ))}
           </div>
         )}
       </Card>

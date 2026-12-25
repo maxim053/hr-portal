@@ -56,6 +56,8 @@ export class UpdateVacancyDto extends PartialType(
   { skipNullProperties: false },
 ) {}
 export class VacancyQuery {
+  @ValidateIf(optional) @IsUUID() hr_owner_id?: string;
+  @ValidateIf(optional) @IsUUID() hiring_manager_id?: string;
   @ValidateIf(optional) @Transform(trim) @IsString() @Length(0, 255) search?: string;
   @ValidateIf(optional) @IsIn(statuses) status?: Status;
   @ValidateIf(optional) @IsUUID() department_id?: string;

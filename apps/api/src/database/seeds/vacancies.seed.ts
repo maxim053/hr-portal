@@ -15,7 +15,7 @@ const common: [string, string, StageDto['maps_to_analytic_stage'], boolean][] = 
 export const stageTemplateSeeds = [
   {
     code: 'inbound',
-    name: 'Входящий поток',
+    name: 'Входящие отклики',
     initial: [
       ['response', 'Первичный отклик'],
       ['review', 'На рассмотрении'],

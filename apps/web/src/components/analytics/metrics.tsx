@@ -54,10 +54,47 @@ export const reasons: Record<string, string> = {
 const dimensions: Record<string, string> = { search_type: 'тип поиска', source_id: 'источник' };
 export const number = (n: number | null | undefined) =>
   n == null ? '—' : n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
-export function contextText(c?: MetricContext) {
-  return c
-    ? `${reasons[c.reason] ?? c.reason} (${c.reason}). Без неподдерживаемого фильтра: ${number(c.unfiltered_total)}. Исключено: ${c.excluded_dimensions.map((d) => dimensions[d] ?? d).join(', ') || 'нет'}.`
-    : 'Нет данных';
+export function contextText(c?: MetricContext, metric = '') {
+  if (!c) return 'Нет данных за выбранный период.';
+  if (c.reason !== 'not_applicable_for_filter')
+    return reasons[c.reason] ?? 'Недостаточно данных для расчёта.';
+  const excluded = c.excluded_dimensions.map((d) => dimensions[d] ?? d).join(' и ');
+  const value = number(c.unfiltered_total);
+  if (metric.includes('conversion'))
+    return `Конверсию нельзя точно рассчитать: просмотры не разделяются по типу поиска. Конверсия без этого фильтра: ${value}%.`;
+  if (metric.includes('completion'))
+    return `План найма не привязан к измерению «${excluded}». Выполнение плана без этого фильтра: ${value}%.`;
+  if (metric.includes('VIEWS') || metric === 'views_total')
+    return `Просмотры не разделяются по типу поиска. Общее значение по остальным фильтрам: ${value}.`;
+  if (metric.includes('plan') || metric.includes('planned'))
+    return `План найма не привязан к измерению «${excluded}». Значение без этого фильтра: ${value}.`;
+  if (metric.includes('cost') || metric.includes('expense'))
+    return `Расходы не разделяются по типу поиска. Значение без этого фильтра: ${value} ₽.`;
+  return `Показатель нельзя точно отнести к измерению «${excluded}». Значение без этого фильтра: ${value}.`;
+}
+export function MetricHelp() {
+  return (
+    <details className="notice">
+      <summary>Как считаются показатели и что означает «—»</summary>
+      <p>
+        Выполнение плана = фактические наймы / план × 100%. Время до выхода — среднее число дней от
+        отклика до даты выхода.
+      </p>
+      <p>
+        Прямая стоимость = расходы / фактические наймы. Успешная стоимость = расходы / наймы с
+        пройденным ИС.
+      </p>
+      <p>
+        Конверсия = достигшие этапа / достигшие предыдущего × 100%. Пропущенные необязательные этапы
+        учитываются как достигнутые при переходе дальше. Просмотры считаются отдельно.
+      </p>
+      <p>
+        Будущие даты выхода не входят в факт найма. Прочерк означает отсутствие данных, нулевой
+        знаменатель или невозможность точно применить выбранный фильтр; наведите на него для
+        пояснения.
+      </p>
+    </details>
+  );
 }
 export function Metric({
   value,
@@ -70,7 +107,7 @@ export function Metric({
   data: Analytics;
   suffix?: string;
 }) {
-  const title = value == null ? contextText(data.metric_context[metric]) : undefined;
+  const title = value == null ? contextText(data.metric_context[metric], metric) : undefined;
   return (
     <span title={title} aria-label={title} tabIndex={value == null ? 0 : undefined}>
       {number(value)}
@@ -131,7 +168,12 @@ export function FunnelChart({ data }: { data: Analytics }) {
     <Card>
       <div className="section-heading">
         <h2>Воронка подбора</h2>
-        <span className="muted">Уникальные отклики · по событиям за период</span>
+        <span
+          className="muted"
+          title="Пропущенные необязательные этапы считаются достигнутыми при переходе на более поздний этап."
+        >
+          Уникальные отклики · накопительное достижение этапов
+        </span>
       </div>
       <div className="table-scroll">
         <div className="funnel-chart">

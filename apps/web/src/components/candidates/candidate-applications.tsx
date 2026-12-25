@@ -11,6 +11,7 @@ import {
   type Named,
   formatDate,
   statusNames,
+  applicationStatus,
   errorText,
   writable,
 } from '../../lib/portal';
@@ -26,7 +27,17 @@ import {
   Badge,
 } from '../ui';
 import { Activity, Comments } from '../applications/activity';
-export function CandidateApplications({ id, anonymized }: { id: string; anonymized: boolean }) {
+export function CandidateApplications({
+  id,
+  anonymized,
+  sourceId,
+  sourceDetail,
+}: {
+  id: string;
+  anonymized: boolean;
+  sourceId?: string | null;
+  sourceDetail?: string | null;
+}) {
   const { request, user } = useAuth();
   const [page, setPage] = useState(1);
   const q = useQuery<Page<Application>>(`/applications?candidate_id=${id}&limit=20&page=${page}`);
@@ -97,9 +108,9 @@ export function CandidateApplications({ id, anonymized }: { id: string; anonymiz
                     </Link>
                   </td>
                   <td>
-                    <Badge>{statusNames[a.status]}</Badge>
+                    <Badge>{applicationStatus(a)}</Badge>
                   </td>
-                  <td>{a.search_type === 'cold' ? 'Холодный' : 'Входящий'}</td>
+                  <td>{a.search_type === 'cold' ? 'Холодный поиск' : 'Входящие отклики'}</td>
                   <td>{formatDate(a.applied_at)}</td>
                   <td>
                     <Button variant="ghost" onClick={() => setSelected(a)}>
@@ -154,13 +165,13 @@ export function CandidateApplications({ id, anonymized }: { id: string; anonymiz
             <label>
               Тип поиска
               <select name="search_type">
-                <option value="inbound">Входящий</option>
-                <option value="cold">Холодный</option>
+                <option value="inbound">Входящие отклики</option>
+                <option value="cold">Холодный поиск</option>
               </select>
             </label>
             <label>
               Источник
-              <select name="source_id">
+              <select name="source_id" defaultValue={sourceId ?? ''}>
                 <option value="">Не указан</option>
                 {sources.data.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -171,7 +182,7 @@ export function CandidateApplications({ id, anonymized }: { id: string; anonymiz
             </label>
             <label>
               Уточнение источника
-              <input name="source_detail" maxLength={255} />
+              <input name="source_detail" maxLength={255} defaultValue={sourceDetail ?? ''} />
             </label>
             {(error || vacancies.error || sources.error) && (
               <ErrorState message={error || vacancies.error || sources.error} />

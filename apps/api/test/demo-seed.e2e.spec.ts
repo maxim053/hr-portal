@@ -117,19 +117,20 @@ it('fresh December demo has positive time-to-hire, costs, plan and all funnel st
     ),
   ).toBe(true);
 });
-it('users directory allows admin/hr, denies other roles and returns only safe fields', async () => {
-  for (const role of ['admin', 'hr']) {
+it('users directory allows admin/hr/manager, denies interviewer and returns only safe fields', async () => {
+  for (const role of ['admin', 'hr', 'manager']) {
     const result = await get('/users', role);
     expect(result.status).toBe(200);
     expect(result.body).toHaveLength(4);
     for (const row of result.body)
-      expect(Object.keys(row).sort()).toEqual(['department_id', 'id', 'name', 'role']);
+      expect(Object.keys(row).sort()).toEqual(['department_id', 'id', 'is_active', 'name', 'role']);
   }
-  for (const role of ['manager', 'interviewer'])
-    expect((await get('/users', role)).status).toBe(403);
+  for (const role of ['interviewer']) expect((await get('/users', role)).status).toBe(403);
   expect((await get('/users', 'anonymous')).status).toBe(401);
   await fixture.database.query("UPDATE users SET is_active=false WHERE role='interviewer'");
-  expect((await get('/users')).body).toHaveLength(3);
+  expect(
+    (await get('/users')).body.find((u: { role: string }) => u.role === 'interviewer').is_active,
+  ).toBe(false);
 });
 it('repeated complete seed preserves rows and user-edited amounts, stages and statuses', async () => {
   await fixture.database.query("UPDATE expenses SET amount=12345,comment='Edited'");

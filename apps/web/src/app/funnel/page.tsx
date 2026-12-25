@@ -27,16 +27,19 @@ import {
   type Named,
   queryString,
   statusNames,
+  applicationStatus,
+  errorText,
   formatDate,
   writable,
 } from '../../lib/portal';
 import { usePeople } from '../../components/applications/use-people';
 import { ActionModal, actionNames, type Action } from '../../components/applications/action-modal';
+import { QuickCandidate } from '../../components/candidates/quick-candidate';
 import { Activity, Comments } from '../../components/applications/activity';
 function Funnel() {
   const router = useRouter();
   const params = useSearchParams();
-  const { user } = useAuth();
+  const { user, request } = useAuth();
   const vacancies = useOptions<Vacancy>('/vacancies');
   const sources = useOptions<Named>('/sources');
   const vacancyId = params.get('vacancy_id') ?? vacancies.data[0]?.id ?? '';
@@ -52,6 +55,9 @@ function Funnel() {
       : null,
   );
   const people = usePeople(q.data?.items);
+  const [creating, setCreating] = useState(params.get('create') === '1');
+  const [quickBusy, setQuickBusy] = useState('');
+  const [quickError, setQuickError] = useState('');
   const [selected, setSelected] = useState<Application | null>(null);
   const [action, setAction] = useState<{ kind: Action; app: Application } | null>(null);
   const stages = [...(vacancy.data?.stages ?? [])].sort((a, b) => a.order - b.order);
@@ -68,10 +74,43 @@ function Funnel() {
     );
   }
   const choose = (a: Application, kind: Action) => setAction({ app: a, kind });
+  async function next(a: Application) {
+    const current = stages.find((s) => s.id === a.current_stage_id);
+    const target = stages.find((s) => s.is_active && s.order > (current?.order ?? 0));
+    if (!target) return;
+    setQuickBusy(a.id);
+    setQuickError('');
+    try {
+      await request(`/applications/${a.id}/transition`, {
+        method: 'POST',
+        body: { to_stage_id: target.id },
+      });
+      q.reload();
+    } catch (e) {
+      setQuickError(errorText(e));
+    } finally {
+      setQuickBusy('');
+    }
+  }
   function actions(a: Application) {
     return (
       writable(user?.role) && (
         <div className="row-actions">
+          {a.status === 'active' && (
+            <Button
+              disabled={
+                !!quickBusy ||
+                !stages.some(
+                  (s) =>
+                    s.is_active &&
+                    s.order > (stages.find((c) => c.id === a.current_stage_id)?.order ?? 0),
+                )
+              }
+              onClick={() => void next(a)}
+            >
+              Следующий этап
+            </Button>
+          )}
           {(a.status === 'active'
             ? [
                 'transition',
@@ -125,7 +164,22 @@ function Funnel() {
           )
         }
       />
+      {writable(user?.role) && vacancyId && vacancy.data?.status !== 'closed' && (
+        <Button onClick={() => setCreating(true)}>Создать кандидата и добавить</Button>
+      )}
+      {creating && vacancyId && (
+        <QuickCandidate
+          vacancyId={vacancyId}
+          searchType={searchType}
+          onClose={() => setCreating(false)}
+          onSaved={() => {
+            q.reload();
+            change({ view: 'kanban', page: '1' });
+          }}
+        />
+      )}
       <Card>
+        {quickError && <ErrorState message={quickError} />}
         <div className="filters">
           <label>
             Вакансия
@@ -149,8 +203,8 @@ function Funnel() {
               value={searchType}
               onChange={(e) => change({ search_type: e.target.value, page: '1' })}
             >
-              <option value="inbound">Входящий</option>
-              <option value="cold">Холодный</option>
+              <option value="inbound">Входящие отклики</option>
+              <option value="cold">Холодный поиск</option>
             </select>
           </label>
           {view === 'list' && (
@@ -252,7 +306,7 @@ function Funnel() {
                           : 'neutral'
                     }
                   >
-                    {statusNames[a.status]}
+                    {applicationStatus(a)}
                   </Badge>
                 </td>
                 <td>{sources.data.find((s) => s.id === a.source_id)?.name ?? '—'}</td>
@@ -287,7 +341,15 @@ function Funnel() {
           application={action.app}
           stages={stages}
           onClose={() => setAction(null)}
-          onSaved={q.reload}
+          onSaved={() => {
+            q.reload();
+            if (action.kind === 'reject' || action.kind === 'hire')
+              change({
+                view: 'list',
+                status: action.kind === 'reject' ? 'rejected' : 'hired',
+                page: '1',
+              });
+          }}
         />
       )}{' '}
       {selected && (

@@ -26,8 +26,7 @@ export class UsersService {
 
   directory() {
     return this.dataSource.getRepository(User).find({
-      select: { id: true, name: true, role: true, department_id: true },
-      where: { is_active: true },
+      select: { id: true, name: true, role: true, department_id: true, is_active: true },
       order: { name: 'ASC', id: 'ASC' },
     });
   }

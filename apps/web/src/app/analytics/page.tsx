@@ -27,6 +27,7 @@ import {
 import {
   type Analytics,
   Kpis,
+  MetricHelp,
   FunnelChart,
   Metric,
   contextText,
@@ -145,8 +146,8 @@ function AnalyticsPage() {
               Тип поиска
               <select name="search_type" defaultValue={filters.search_type}>
                 <option value="">Все типы</option>
-                <option value="inbound">Входящий</option>
-                <option value="cold">Холодный</option>
+                <option value="inbound">Входящие отклики</option>
+                <option value="cold">Холодный поиск</option>
               </select>
             </label>
             <Button type="submit">Применить</Button>
@@ -188,6 +189,7 @@ function AnalyticsPage() {
       )}
       {data && (
         <>
+          <MetricHelp />
           <Kpis data={data} />
           <FunnelChart data={data} />
           <div className="split-grid">
@@ -283,10 +285,19 @@ function AnalyticsPage() {
                 <ul className="warning-list">
                   {data.warnings.map((w) => (
                     <li key={w.metric}>
-                      <strong>{w.metric}</strong>:{' '}
+                      <strong>
+                        {w.metric.includes('plan')
+                          ? 'План найма'
+                          : w.metric.includes('cost')
+                            ? 'Стоимость'
+                            : w.metric.includes('funnel')
+                              ? 'Воронка'
+                              : 'Показатель'}
+                      </strong>
+                      :{' '}
                       {data.metric_context[w.metric]
-                        ? contextText(data.metric_context[w.metric])
-                        : (reasons[w.reason] ?? w.reason)}
+                        ? contextText(data.metric_context[w.metric], w.metric)
+                        : (reasons[w.reason] ?? 'Недостаточно данных для расчёта')}
                     </li>
                   ))}
                 </ul>

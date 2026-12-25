@@ -301,3 +301,55 @@ it('dedicated endpoints match overview and CSV has all tables, headers and safe 
     excluded_dimensions: 'search_type',
   });
 });
+
+it('cumulative reach counts skipped analytic stages and future exits never enter facts', async () => {
+  const cold = (await call('overview', { vacancy_id: ids.cold })).body;
+  expect(cold.funnel.slice(1).map((s: { reached: number }) => s.reached)).toEqual([1, 1, 1, 1, 1]);
+  expect(
+    cold.funnel
+      .slice(2)
+      .every(
+        (s: { conversion_from_prev_percent: number }) => s.conversion_from_prev_percent <= 100,
+      ),
+  ).toBe(true);
+  const period = randomUUID();
+  await fixture.database.query(
+    `INSERT INTO reporting_periods(id,code,name,type,start_date,end_date)
+    VALUES($1,'future_exit_test','Future exit','year',date_trunc('year',CURRENT_DATE)::date,(date_trunc('year',CURRENT_DATE)+interval '2 years')::date)`,
+    [period],
+  );
+  const [a] = await fixture.database.query(
+    "SELECT * FROM applications WHERE vacancy_id=$1 AND status='hired'",
+    [ids.cold],
+  );
+  try {
+    await fixture.database.query(
+      "UPDATE applications SET exit_date=CURRENT_DATE+1,is_result='passed',is_completed_at=CURRENT_DATE+1 WHERE id=$1",
+      [a.id],
+    );
+    await fixture.database.query(
+      "INSERT INTO stage_events(application_id,event_type,to_stage_id,occurred_at) VALUES($1,'hire',$2,now())",
+      [a.id, a.current_stage_id],
+    );
+    const future = (await call('overview', { vacancy_id: ids.cold, period_id: period })).body;
+    expect(future.kpi.hired).toBe(0);
+    expect(future.cost.hired).toBe(0);
+    expect(future.cost.direct_cost).toBeNull();
+    expect(future.cost.successful_hire_cost).toBeNull();
+    expect(future.kpi.time_to_hire_days).toBeNull();
+    expect(reached(future, 'HIRED')).toBe(0);
+    expect(future.sources.every((s: { hired: number }) => s.hired === 0)).toBe(true);
+    await fixture.database.query('UPDATE applications SET exit_date=CURRENT_DATE WHERE id=$1', [
+      a.id,
+    ]);
+    const today = (await call('overview', { vacancy_id: ids.cold, period_id: period })).body;
+    expect(today.kpi.hired).toBe(1);
+    expect(reached(today, 'HIRED')).toBe(1);
+  } finally {
+    await fixture.database.query(
+      'UPDATE applications SET exit_date=$2,is_result=$3,is_completed_at=$4 WHERE id=$1',
+      [a.id, a.exit_date, a.is_result, a.is_completed_at],
+    );
+    await fixture.database.query('DELETE FROM reporting_periods WHERE id=$1', [period]);
+  }
+});

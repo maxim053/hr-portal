@@ -292,6 +292,15 @@ it('offer decisions validate decline reason and persist accepted fields with met
     status: 'active',
   });
   expect((await events(a.id)).at(-1).meta.offer_decision).toBe('accepted');
+  await action(a.id, 'offer', {
+    offer_decision: 'declined',
+    offer_declined_reason: 'Новая причина',
+  });
+  const history = (await call(`/applications/${a.id}/timeline`)).body;
+  expect(
+    history.find((e: { offer_decision?: string }) => e.offer_decision === 'accepted')
+      .offer_declined_reason,
+  ).toBeNull();
 });
 it('hire records duration, moves to HIRED, uses UTC midnight even for future exit; IS requires hired', async () => {
   const { body: a } = await create();
@@ -542,4 +551,36 @@ it('migration reverts and reapplies preserving vacancies, candidates and users',
   expect((await fixture.database.query('SELECT count(*)::int AS n FROM applications'))[0].n).toBe(
     8,
   );
+});
+
+it('offer advances to OFFERS, keeps duration, and timeline explains decisions and rejection', async () => {
+  const { body: a } = await create();
+  await ageEntry(a.id);
+  const offered = await action(a.id, 'offer', {
+    offer_decision: 'declined',
+    offer_declined_reason: 'Другой оффер',
+  });
+  expect(offered.status).toBe(200);
+  const [stage] = await fixture.database.query(
+    'SELECT id FROM vacancy_stages WHERE vacancy_id=$1 AND maps_to_analytic_stage=\'OFFERS\' ORDER BY "order" LIMIT 1',
+    [vacancy],
+  );
+  expect(offered.body.current_stage_id).toBe(stage.id);
+  let timeline = (await call(`/applications/${a.id}/timeline`)).body;
+  expect(timeline.at(-1)).toMatchObject({
+    event_type: 'offer',
+    from_stage_id: stages[0].id,
+    to_stage_id: stage.id,
+    offer_decision: 'declined',
+    offer_declined_reason: 'Другой оффер',
+  });
+  expect(timeline.at(-1).duration_on_prev_stage_seconds).toBeGreaterThan(0);
+  await action(a.id, 'reject', {
+    rejection_side: 'company',
+    rejection_reason_id: companyReason,
+    comment: 'Не совпал опыт',
+  });
+  timeline = (await call(`/applications/${a.id}/timeline`)).body;
+  expect(timeline.at(-1)).toMatchObject({ rejection_side: 'company', comment: 'Не совпал опыт' });
+  expect(timeline.at(-1).reason_name).toBeTruthy();
 });

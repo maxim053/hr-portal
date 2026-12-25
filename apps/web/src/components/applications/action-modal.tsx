@@ -51,7 +51,16 @@ export function ActionModal({
     (s) =>
       s.is_active &&
       s.id !== current?.id &&
-      (action === 'revert' ? s.order < (current?.order ?? 0) : s.order > (current?.order ?? 0)),
+      (action === 'revert'
+        ? s.order < (current?.order ?? 0)
+        : s.order > (current?.order ?? 0) &&
+          !stages.some(
+            (between) =>
+              between.is_active &&
+              !between.is_optional &&
+              between.order > (current?.order ?? 0) &&
+              between.order < s.order,
+          )),
   );
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

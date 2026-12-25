@@ -21,11 +21,13 @@ export function VacancyList() {
     status: '',
     department_id: '',
     priority: '',
+    hr_owner_id: '',
+    hiring_manager_id: '',
   });
   const [page, setPage] = useState(1);
   const q = useQuery<Page<Vacancy>>('/vacancies?' + queryString({ ...filters, page, limit: 20 }));
   const departments = useQuery<Named[]>('/departments');
-  const people = useQuery<Named[]>(writable(user?.role) ? '/users' : null);
+  const people = useQuery<Named[]>(user?.role !== 'interviewer' ? '/users' : null);
   function filter(k: string, v: string) {
     setFilters((f) => ({ ...f, [k]: v }));
     setPage(1);
@@ -81,6 +83,19 @@ export function VacancyList() {
               </select>
             </label>
           )}
+          {(['hr_owner_id', 'hiring_manager_id'] as const).map((field) => (
+            <label key={field}>
+              {field === 'hr_owner_id' ? 'Ответственный HR' : 'Руководитель'}
+              <select value={filters[field]} onChange={(e) => filter(field, e.target.value)}>
+                <option value="">Все сотрудники</option>
+                {people.data?.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
           <label>
             Приоритет
             <select value={filters.priority} onChange={(e) => filter('priority', e.target.value)}>
@@ -122,13 +137,15 @@ export function VacancyList() {
                   </td>
                   <td>
                     <span title={v.hr_owner_id}>
-                      {people.data?.find((p) => p.id === v.hr_owner_id)?.name ??
+                      {v.hr_owner_name ??
+                        people.data?.find((p) => p.id === v.hr_owner_id)?.name ??
                         (v.hr_owner_id === user?.id
                           ? user.name
                           : 'HR #' + v.hr_owner_id.slice(0, 8))}
                     </span>
                     <small title={v.hiring_manager_id}>
-                      {people.data?.find((p) => p.id === v.hiring_manager_id)?.name ??
+                      {v.hiring_manager_name ??
+                        people.data?.find((p) => p.id === v.hiring_manager_id)?.name ??
                         (v.hiring_manager_id === user?.id
                           ? user.name
                           : 'Руководитель #' + v.hiring_manager_id.slice(0, 8))}

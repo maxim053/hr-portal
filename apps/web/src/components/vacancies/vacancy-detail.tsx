@@ -35,7 +35,7 @@ export function VacancyDetail({ id }: { id: string }) {
   const router = useRouter();
   const q = useQuery<Vacancy>('/vacancies/' + id);
   const departments = useQuery<Named[]>('/departments');
-  const people = useQuery<Named[]>(writable(user?.role) ? '/users' : null);
+  const people = useQuery<Named[]>(user?.role !== 'interviewer' ? '/users' : null);
   const periods = useOptions<Period>('/reporting-periods');
   const [edit, setEdit] = useState(false);
   const [status, setStatus] = useState(false);
@@ -93,6 +93,11 @@ export function VacancyDetail({ id }: { id: string }) {
   return (
     <main>
       <Link href="/vacancies">← Вакансии</Link>
+      {writable(user?.role) && v?.status !== 'closed' && (
+        <Link className="button secondary" href={`/funnel?vacancy_id=${id}&create=1`}>
+          Создать кандидата и добавить в вакансию
+        </Link>
+      )}
       <PageHeader
         title={v.title}
         description={departments.data?.find((d) => d.id === v.department_id)?.name}
@@ -162,12 +167,14 @@ export function VacancyDetail({ id }: { id: string }) {
               ['Фактическое закрытие', formatDate(v.actual_close_at)],
               [
                 'Ответственный HR',
-                people.data?.find((p) => p.id === v.hr_owner_id)?.name ??
+                v.hr_owner_name ??
+                  people.data?.find((p) => p.id === v.hr_owner_id)?.name ??
                   (v.hr_owner_id === user?.id ? user.name : v.hr_owner_id),
               ],
               [
                 'Руководитель',
-                people.data?.find((p) => p.id === v.hiring_manager_id)?.name ??
+                v.hiring_manager_name ??
+                  people.data?.find((p) => p.id === v.hiring_manager_id)?.name ??
                   (v.hiring_manager_id === user?.id ? user.name : v.hiring_manager_id),
               ],
               ...(user?.role !== 'manager'

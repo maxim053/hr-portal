@@ -15,27 +15,30 @@ WITH bounds AS (
   SELECT * FROM all_apps WHERE ($5::uuid IS NULL OR source_id=$5::uuid)
     AND ($6::text IS NULL OR search_type::text=$6::text)
 ), events AS MATERIALIZED (
-  SELECT e.*,a.source_id,a.vacancy_id FROM stage_events e JOIN apps a ON a.id=e.application_id CROSS JOIN bounds b
+  SELECT e.*,a.source_id,a.vacancy_id,a.status AS application_status,a.exit_date FROM stage_events e JOIN apps a ON a.id=e.application_id CROSS JOIN bounds b
   WHERE e.occurred_at>=b.t1 AND e.occurred_at<b.t2
 ), reached AS MATERIALIZED (
-  SELECT DISTINCT e.application_id,e.source_id,s.maps_to_analytic_stage::text AS stage
+  SELECT DISTINCT e.application_id,e.source_id,levels.stage
   FROM events e JOIN vacancy_stages s ON s.id=e.to_stage_id AND s.vacancy_id=e.vacancy_id
+  CROSS JOIN (VALUES ('RESPONSES',1),('INTERVIEWS',2),('INTERNSHIPS',3),('OFFERS',4),('HIRED',5)) levels(stage,n)
   WHERE e.event_type IN ('enter','transition','skip','reject','offer','hire')
+    AND levels.n <= array_position(ARRAY['RESPONSES','INTERVIEWS','INTERNSHIPS','OFFERS','HIRED'],s.maps_to_analytic_stage::text)
+    AND (levels.n<5 OR (e.application_status='hired' AND e.exit_date<=CURRENT_DATE))
 ), responses AS MATERIALIZED (
   SELECT a.* FROM apps a CROSS JOIN bounds b WHERE applied_at>=b.t1 AND applied_at<b.t2
 ), hires AS MATERIALIZED (
-  SELECT a.* FROM apps a CROSS JOIN bounds b WHERE status='hired' AND exit_date>=b.d1 AND exit_date<b.d2
+  SELECT a.* FROM apps a CROSS JOIN bounds b WHERE status='hired' AND exit_date<=CURRENT_DATE AND exit_date>=b.d1 AND exit_date<b.d2
 ), hires_without_search AS (
-  SELECT a.* FROM all_apps a CROSS JOIN bounds b WHERE status='hired' AND exit_date>=b.d1 AND exit_date<b.d2
+  SELECT a.* FROM all_apps a CROSS JOIN bounds b WHERE status='hired' AND exit_date<=CURRENT_DATE AND exit_date>=b.d1 AND exit_date<b.d2
     AND ($5::uuid IS NULL OR source_id=$5::uuid)
 ), hires_without_app_filters AS (
-  SELECT a.* FROM all_apps a CROSS JOIN bounds b WHERE status='hired' AND exit_date>=b.d1 AND exit_date<b.d2
+  SELECT a.* FROM all_apps a CROSS JOIN bounds b WHERE status='hired' AND exit_date<=CURRENT_DATE AND exit_date>=b.d1 AND exit_date<b.d2
 ), time_stages AS (
   SELECT s.maps_to_analytic_stage::text AS stage,count(*)::int AS samples,
     avg(e.duration_on_prev_stage_seconds)::float8 AS avg_seconds,
     percentile_cont(0.5) WITHIN GROUP (ORDER BY e.duration_on_prev_stage_seconds)::float8 AS median_seconds
   FROM events e JOIN vacancy_stages s ON s.id=e.from_stage_id AND s.vacancy_id=e.vacancy_id
-  WHERE e.event_type IN ('transition','skip','revert','reject','hire') AND e.duration_on_prev_stage_seconds IS NOT NULL
+  WHERE e.event_type IN ('transition','skip','revert','reject','hire','offer') AND e.duration_on_prev_stage_seconds IS NOT NULL
   GROUP BY s.maps_to_analytic_stage
 ), current_stages AS (
   SELECT s.maps_to_analytic_stage::text AS stage,count(*)::int AS count FROM apps a
@@ -79,7 +82,7 @@ WITH bounds AS (
   GROUP BY e.currency
 ), closed_vacancies AS (
   SELECT v.id, EXTRACT(EPOCH FROM (
-    COALESCE((SELECT max(a.exit_date)::timestamp AT TIME ZONE 'UTC' FROM all_apps a WHERE a.vacancy_id=v.id AND a.status='hired'),v.actual_close_at)
+    COALESCE((SELECT max(a.exit_date)::timestamp AT TIME ZONE 'UTC' FROM all_apps a WHERE a.vacancy_id=v.id AND a.status='hired' AND a.exit_date<=CURRENT_DATE),v.actual_close_at)
     - v.opened_at))/86400.0 AS days
   FROM scoped_vacancies v CROSS JOIN bounds b WHERE v.status='closed' AND v.actual_close_at>=b.t1 AND v.actual_close_at<b.t2
 ), openings AS (
@@ -88,7 +91,7 @@ WITH bounds AS (
 ), completed AS (
   SELECT count(*) FILTER(WHERE is_result='passed')::int AS passed,
     count(*) FILTER(WHERE is_result IN ('passed','failed','early_termination'))::int AS total
-  FROM apps a CROSS JOIN bounds b WHERE is_completed_at>=b.d1 AND is_completed_at<b.d2
+  FROM apps a CROSS JOIN bounds b WHERE status='hired' AND exit_date<=CURRENT_DATE AND is_completed_at<=CURRENT_DATE AND is_completed_at>=b.d1 AND is_completed_at<b.d2
 )
 SELECT jsonb_build_object(
  'reached',COALESCE((SELECT jsonb_object_agg(stage,n) FROM (SELECT stage,count(*)::int AS n FROM reached GROUP BY stage) r),'{}'),
@@ -96,10 +99,11 @@ SELECT jsonb_build_object(
  'expense_totals',COALESCE((SELECT jsonb_agg(e ORDER BY currency) FROM expense_totals e),'[]'),
  'hired',(SELECT count(*)::int FROM hires),
  'passed_hires',(SELECT count(*)::int FROM hires WHERE is_result='passed'),
- 'unfiltered_search_responses',(SELECT count(DISTINCT e.application_id)::int FROM stage_events e
-    JOIN all_apps a ON a.id=e.application_id JOIN vacancy_stages s ON s.id=e.to_stage_id AND s.vacancy_id=a.vacancy_id CROSS JOIN bounds b
-    WHERE e.occurred_at>=b.t1 AND e.occurred_at<b.t2 AND s.maps_to_analytic_stage='RESPONSES'
-    AND e.event_type IN ('enter','transition','skip','reject','offer','hire') AND ($5::uuid IS NULL OR a.source_id=$5::uuid)),
+ 'unfiltered_search_responses',(SELECT count(*)::int FROM all_apps a CROSS JOIN bounds b
+    WHERE ($5::uuid IS NULL OR a.source_id=$5::uuid) AND
+    (SELECT 1 FROM stage_events e JOIN vacancy_stages s ON s.id=e.to_stage_id AND s.vacancy_id=a.vacancy_id
+     WHERE e.application_id=a.id AND e.occurred_at>=b.t1 AND e.occurred_at<b.t2
+       AND e.event_type IN ('enter','transition','skip','reject','offer','hire') LIMIT 1) IS NOT NULL),
  'unfiltered_search_hired',(SELECT count(*)::int FROM hires_without_search),
  'unfiltered_search_passed',(SELECT count(*)::int FROM hires_without_search WHERE is_result='passed'),
  'unfiltered_plan_hired',(SELECT count(*)::int FROM hires_without_app_filters),
